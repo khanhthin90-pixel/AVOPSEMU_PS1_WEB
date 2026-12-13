@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVOPSEMU PS1 Web</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>AVOPSEMU PS1 <span>Web · localhost</span></h1><div id="status">Chưa có phiên</div></header>
+<div id="banner" hidden></div>
+<main>
+  <section id="stage">
+    <div id="screen"><canvas id="video" width="320" height="240"></canvas><div id="idle">Nạp BIOS và đĩa, rồi bấm <b>Khởi động</b></div></div>
+    <div id="bar">
+      <button id="boot" class="primary">Khởi động</button>
+      <button id="pause" disabled>Tạm dừng</button>
+      <button id="reset" disabled>Reset</button>
+      <button id="full">Toàn màn hình</button>
+    </div>
+  </section>
+  <aside>
+    <section class="panel"><h2>Nạp file</h2>
+      <label class="file"><span>BIOS (512 KiB, .bin)</span><input id="bios" type="file" accept=".bin,.rom"></label>
+      <div id="biosInfo" class="hint">Chưa có BIOS</div>
+      <label class="file"><span>Đĩa: chọn .cue cùng mọi .bin (hoặc .iso)</span><input id="disc" type="file" multiple accept=".cue,.bin,.iso,.img"></label>
+      <div id="discInfo" class="hint">Không có đĩa: chạy shell BIOS</div>
+      <progress id="load" max="1" value="0" hidden></progress>
+      <p class="hint">File chỉ được đọc trong trình duyệt, không gửi đi đâu. BIOS được nhớ trong IndexedDB của trang này.</p>
+    </section>
+    <section class="panel"><h2>Tùy chọn</h2>
+      <label><input id="limit" type="checkbox" checked> Giới hạn tốc độ 1x</label>
+      <label><input id="fast" type="checkbox" checked> CPU run nhanh</label>
+      <label><input id="licensed" type="checkbox"> Ép đĩa không phải PS1 (GetID hợp lệ)</label>
+      <label><input id="smooth" type="checkbox"> Làm mịn hình</label>
+      <label><input id="wasd" type="checkbox"> Phím kiểu WASD</label>
+      <label><input id="mute" type="checkbox"> Tắt tiếng</label>
+      <label class="row">Âm lượng <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+      <p class="hint">Đổi “CPU run nhanh” và “Ép đĩa” có hiệu lực ở lần Khởi động/Reset kế tiếp hoặc ngay nếu đang chạy.</p>
+    </section>
+    <section class="panel"><h2>Thông số</h2><table id="stats"></table></section>
+    <section class="panel"><h2>Phím</h2><div id="keys" class="hint"></div></section>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

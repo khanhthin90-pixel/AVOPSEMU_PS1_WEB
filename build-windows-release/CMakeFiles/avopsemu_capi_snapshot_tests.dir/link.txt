@@ -1,3 +1,0 @@
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E rm -f CMakeFiles\avopsemu_capi_snapshot_tests.dir/objects.a
-C:\Qt\Tools\mingw1510_64\bin\ar.exe qc CMakeFiles\avopsemu_capi_snapshot_tests.dir/objects.a @CMakeFiles\avopsemu_capi_snapshot_tests.dir\objects1.rsp
-C:\Qt\Tools\mingw1510_64\bin\gcc.exe -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -Wl,--whole-archive CMakeFiles\avopsemu_capi_snapshot_tests.dir/objects.a -Wl,--no-whole-archive -o avopsemu_capi_snapshot_tests.exe -Wl,--out-implib,libavopsemu_capi_snapshot_tests.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\avopsemu_capi_snapshot_tests.dir\linkLibs.rsp

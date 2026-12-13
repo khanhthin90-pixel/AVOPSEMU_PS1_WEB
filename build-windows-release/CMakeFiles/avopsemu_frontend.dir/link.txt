@@ -1,2 +1,0 @@
-"C:/Qt/Tools/mingw1510_64/bin/gcc-ar.exe" qc libavopsemu_frontend.a CMakeFiles/avopsemu_frontend.dir/src/frontend_settings.cpp.obj CMakeFiles/avopsemu_frontend.dir/src/frontend_library.cpp.obj
-"C:/Qt/Tools/mingw1510_64/bin/gcc-ranlib.exe" libavopsemu_frontend.a

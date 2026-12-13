@@ -1,6 +1,0 @@
-AVOPSEMU PS2 v47
-31 PS2 suites passed, clean independent GCC C++17 -O2 -Wall -Wextra -Werror -pthread build; independent CLI linked.
-4 ASan/UBSan suites passed: ps2_ba0_tests, ps2_cpu_extension_tests, ps2_gs_boot_trace_tests, ps2_hardware_tests.
-Negative regression: same 10-instruction user log tail + old BA0 source exits 1: unmapped/read-only write BA000010. New source exits 0 with PC=80007CC4.
-PS1 all packaged files byte-identical to delivered v46; no PS1 rerun needed for unchanged code.
-No native CMake configure/MSVC/Windows GUI, real BIOS or commercial game validation available.
