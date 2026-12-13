@@ -1,5 +1,7 @@
 # AVOPSEMU_PS1 Web (WebAssembly, chạy trên localhost)
 
+> **Fork đặc biệt:** Đây là một bản fork của AVOPSEMU_PS1 được port sang WebAssembly để chạy trên trình duyệt.
+
 Lõi giả lập C++ trong `../src` được giữ nguyên (CPU, GTE, GPU phần mềm, SPU, CD-ROM, MDEC, timer, DMA). Bản web chỉ thêm:
 
 | File | Vai trò |
