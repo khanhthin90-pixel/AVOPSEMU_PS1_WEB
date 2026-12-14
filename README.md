@@ -15,6 +15,7 @@ The Web Port is a browser-based version of the AVOPSEMU PS1 emulator. It uses th
 
 - **Does it run?** Yes. The deployed Web Port opens and provides a Play interface for loading a BIOS and starting emulation. Actual performance and compatibility depend on the browser, device, BIOS, disc image, and game.
 - **FIFA Football 2005 — PLAYABLE:** FIFA Football 2005 has been demonstrated running and playable in the AVOPSEMU Web Port. This is a user-recorded gameplay result; it is not a claim that every browser/device achieves the same speed or that the game is fully bug-free.
+- **Samsung Galaxy J2 Prime — initial boot test:** FIFA Football 2005 reached the game logo in the Web Port, but performance was extremely slow at a user-reported **0.9 FPS**. The user also reported **100%** (the exact counter/metric label was not recorded) and **0.0089 Hz VBlank**. This confirms only that the logo appeared on this device; **gameplay / a playable match has not been confirmed on the J2 Prime**.
 - **Required files:** supply your own PlayStation BIOS image (512 KiB) and game disc image. The page supports a CUE file with its referenced BIN file(s), or an ISO image. The emulator does not include BIOS or commercial games.
 - **Controls:** keyboard, compatible gamepad, and on-screen touch controls are available.
 - **Local file handling:** the page states that BIOS and game files are read in the browser and are not uploaded to the website. The BIOS can be remembered by the page using browser storage.
