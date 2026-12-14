@@ -6,6 +6,22 @@ AVOPSEMU PS1 is an independent PlayStation 1 / PSX emulator project. The current
 
 > **Special Web fork:** A separate fork ports AVOPSEMU PS1 to WebAssembly for browser-based use: [AVOPSEMU_PS1_WEB](https://github.com/khanhthin90-pixel/AVOPSEMU_PS1_WEB).
 
+
+### AVOPSEMU Web Port — PlayStation 1 in your browser
+
+Try the separate WebAssembly version here: **[Open AVOPSEMU Web Port](https://avopsemu-ps1.khanhthin90.workers.dev/#home)**.
+
+The Web Port is a browser-based version of the AVOPSEMU PS1 emulator. It uses the C++ emulation core compiled to WebAssembly, so you can open the Play page and run the emulator directly in a supported web browser without installing the Windows desktop application.
+
+- **Does it run?** Yes. The deployed Web Port opens and provides a Play interface for loading a BIOS and starting emulation. Actual performance and compatibility depend on the browser, device, BIOS, disc image, and game.
+- **FIFA Football 2005 — PLAYABLE:** FIFA Football 2005 has been demonstrated running and playable in the AVOPSEMU Web Port. This is a user-recorded gameplay result; it is not a claim that every browser/device achieves the same speed or that the game is fully bug-free.
+- **Required files:** supply your own PlayStation BIOS image (512 KiB) and game disc image. The page supports a CUE file with its referenced BIN file(s), or an ISO image. The emulator does not include BIOS or commercial games.
+- **Controls:** keyboard, compatible gamepad, and on-screen touch controls are available.
+- **Local file handling:** the page states that BIOS and game files are read in the browser and are not uploaded to the website. The BIOS can be remembered by the page using browser storage.
+
+**Launch:** [Open the Web Port Home page](https://avopsemu-ps1.khanhthin90.workers.dev/#home) · [Go directly to Play](https://avopsemu-ps1.khanhthin90.workers.dev/#play) · [Web Port source code](https://github.com/khanhthin90-pixel/AVOPSEMU_PS1_WEB)
+
+
 > **Repository status:** this README was refreshed against the <code>master</code> branch on 2026-12-11. The inspected HEAD before this README update was <code>149896bf473befcaaec10b0e4a1779621c9407aa</code>. The old v51 title and old v51 performance/test summary no longer describe the current development source. The current source line includes the v71-era updates and subsequent CPU/Codespaces work; this is a development snapshot, not a claim that a new release tag was published.
 
 | Item | Current source |
