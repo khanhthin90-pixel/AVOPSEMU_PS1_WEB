@@ -36,7 +36,7 @@ The Web Port is a browser-based version of the AVOPSEMU PS1 emulator. It uses th
 | Architectures | x64 host builds |
 | License | MIT |
 
-AVOPSEMU is software emulation. The current graphics path is a deterministic software rasterizer presented through GDI or the optional Qt frontend; hardware GPU acceleration is not implemented.
+AVOPSEMU is software emulation. The default graphics path is the deterministic CPU software rasterizer, presented through GDI or the optional Qt frontend. An experimental Direct3D 11 hardware backend is also present in the optional Qt build; its Windows/MSVC build, driver behavior, and real-game performance remain unverified in the cited change notes.
 
 ---
 
@@ -77,6 +77,18 @@ The screenshot slots below are intentionally left empty so current in-game captu
 ---
 
 ## Recent development highlights
+
+### V73–V74: Experimental Direct3D 11 rendering backend
+
+V73 added an optional GPU-only rendering path for the Qt frontend: PS1 primitives and VRAM operations run in a D3D11 shader, while the software path remains available for the CLI, tests, and other builds. Linux tests run the shared shader core as C++ and compare backend output pixel by pixel with the CPU renderer; this does not compile or exercise the real D3D11 shaders or drivers. V74 corrected command handling and batch ordering and added optional Rasterizer Ordered Views with a fallback. The notes report Linux/GCC tests (61/61 at V74), but no MSVC/Qt build, Windows runtime, or D3D11 performance validation. The backend also has documented ordering limitations for a primitive that samples from the same VRAM area it is drawing into; internal resolution increase is not implemented.
+
+### V75–V76: CD/SIO timing batches and textured software rasterizer
+
+V75 batches safe countdown-only CD and SIO ticks during CPU execution, stopping at event boundaries so sector loads, responses, IRQs, and transfers remain exact. The notes report equivalence against single-step execution and a Linux GCC Rascal demo measurement of 57–56 MIPS before versus 88–93 MIPS after for the first billion instructions during CD reading; this boot/loading result is not a loaded-game performance measurement. V75b–V76 specialized the CPU software rasterizer for textured triangles and added an SSE2 path for common opaque textured spans, with a scalar fallback when texture or palette reads could overlap writes. The documented Linux Rascal measurements showed rasterizer-time reductions; VRAM comparisons and equivalence tests passed.
+
+### V77–V78: SSE2 software rasterizer coverage
+
+V77 enabled the SSE2 path for MSVC x64 builds in source and reported about 14% faster software rasterizer timing on Linux/GCC versus V76. V78 extended SSE2 batching to untextured triangles and textured semi-transparent and raw modes, including dithering and mask handling. Its Linux/GCC 13.3 benchmark reports workload-specific gains, including 34.5 to 7.5 ms for one untextured Gouraud case and 70.1 to 24.6 ms for one textured semi-transparent case; CPU-bound MIPS did not change. The V78 note reports 63/63 CTest passes, seeded fuzz and benchmark comparisons, and BIOS/homebrew demo state matches. Neither V77 nor V78 was built or measured with MSVC/Windows; the notes report no commercial-game testing. These CPU rasterizer gains do not apply to the separate D3D11 backend.
 
 ### 1. CPU fast-run and side-effect-free MMIO reads
 
