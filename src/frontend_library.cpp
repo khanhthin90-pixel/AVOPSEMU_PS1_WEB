@@ -1,8 +1,5 @@
 #include "frontend_library.hpp"
-#include "ui_theme.hpp"
-#include <commdlg.h>
-#include <wincodec.h>
-#include <wrl/client.h>
+#include <windows.h>
 #include <algorithm>
 #include <charconv>
 #include <cctype>
@@ -18,13 +15,8 @@
 
 namespace avopsui {
 namespace {
-using Microsoft::WRL::ComPtr;
 constexpr uint64_t maximum_library_bytes=32ull*1024*1024;
 constexpr unsigned maximum_games=4096;
-constexpr int search_id=2001,sort_id=2002,list_id=2003,mount_id=2004,boot_id=2005,import_id=2006,remove_id=2007,cover_id=2008;
-constexpr int overrides_id=2010,limit_id=2011,mute_id=2012,cover_draw_id=2013;
-constexpr int window_width=1080,window_height=760;
-constexpr const wchar_t* window_class_name=L"AVOPSEMUGameLibraryWindow";
 
 uint64_t utc_seconds(){
 	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
@@ -129,237 +121,6 @@ std::wstring region_title(unsigned region){
 	switch(region){case 1:return L"USA (SYSTEM.CNF metadata)";case 2:return L"Europe (SYSTEM.CNF metadata)";case 3:return L"Japan (SYSTEM.CNF metadata)";default:return L"Unknown / unlicensed";}
 }
 
-std::wstring format_duration(uint64_t seconds){
-	const uint64_t hours=seconds/3600,minutes=(seconds/60)%60,remainder=seconds%60;
-	std::wostringstream value;value<<hours<<L":"<<std::setfill(L'0')<<std::setw(2)<<minutes<<L":"<<std::setw(2)<<remainder;return value.str();
-}
-
-std::wstring format_date(uint64_t seconds){
-	if(!seconds)return L"Never";
-	const std::time_t timestamp=static_cast<std::time_t>(seconds);std::tm local{};
-	if(localtime_s(&local,&timestamp)!=0)return L"Unknown";
-	std::wostringstream value;value<<std::setfill(L'0')<<std::setw(4)<<local.tm_year+1900<<L"-"<<std::setw(2)<<local.tm_mon+1<<L"-"<<std::setw(2)<<local.tm_mday<<L" "<<std::setw(2)<<local.tm_hour<<L":"<<std::setw(2)<<local.tm_min;return value.str();
-}
-
-std::wstring lower(std::wstring text){for(auto& ch:text)ch=static_cast<wchar_t>(std::towlower(ch));return text;}
-
-struct WindowState {
-	HWND window=nullptr,search=nullptr,sort=nullptr,list=nullptr,title=nullptr,path=nullptr,metadata=nullptr,playtime=nullptr,state_label=nullptr,cover=nullptr;
-	HWND import=nullptr,mount=nullptr,boot=nullptr,remove=nullptr,choose_cover=nullptr,overrides=nullptr,limit=nullptr,mute=nullptr;
-	GameLibrary* library=nullptr;
-	LibraryActions actions;
-	std::vector<std::filesystem::path> visible_paths;
-	std::filesystem::path selected_path;
-	HFONT font=nullptr,title_font=nullptr;
-	HBRUSH background=nullptr,panel=nullptr;
-	HBITMAP cover_bitmap=nullptr;
-	unsigned font_size=16;
-};
-
-HWND current_window=nullptr;
-WindowState* pending_state=nullptr;
-unsigned configured_font_size=16;
-
-void rebuild_fonts(WindowState& state){
-	if(state.font)DeleteObject(state.font);if(state.title_font)DeleteObject(state.title_font);
-	state.font=CreateFontW(-static_cast<int>(state.font_size),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-	state.title_font=CreateFontW(-static_cast<int>(state.font_size*3/2),0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-}
-
-void layout_window(WindowState& state){
-	RECT client{};GetClientRect(state.window,&client);const int width=client.right,height=client.bottom;
-	const int left_width=std::max(340,width*42/100),right_x=left_width+32,right_width=std::max(400,width-right_x-20);
-	MoveWindow(state.search,20,68,left_width-180,30,TRUE);MoveWindow(state.sort,left_width-150,68,130,180,TRUE);
-	MoveWindow(state.import,right_x+20,68,160,30,TRUE);
-	MoveWindow(state.list,20,108,left_width,height-162,TRUE);
-	MoveWindow(state.title,right_x+20,112,right_width-40,46,TRUE);
-	MoveWindow(state.cover,right_x+20,164,190,250,TRUE);
-	MoveWindow(state.path,right_x+230,164,right_width-250,58,TRUE);
-	MoveWindow(state.metadata,right_x+230,226,right_width-250,86,TRUE);
-	MoveWindow(state.playtime,right_x+230,320,right_width-250,40,TRUE);
-	MoveWindow(state.state_label,right_x+230,360,right_width-250,40,TRUE);
-	const int button_gap=8,button_width=(right_width-40-3*button_gap)/4;
-	MoveWindow(state.mount,right_x+20,430,button_width,34,TRUE);MoveWindow(state.boot,right_x+20+button_width+button_gap,430,button_width,34,TRUE);
-	MoveWindow(state.choose_cover,right_x+20+2*(button_width+button_gap),430,button_width,34,TRUE);MoveWindow(state.remove,right_x+20+3*(button_width+button_gap),430,button_width,34,TRUE);
-	MoveWindow(state.overrides,right_x+20,484,right_width-40,28,TRUE);
-	MoveWindow(state.limit,right_x+20,520,right_width-40,28,TRUE);MoveWindow(state.mute,right_x+20,552,right_width-40,28,TRUE);
-}
-
-void update_cover(WindowState& state){
-	if(state.cover_bitmap){DeleteObject(state.cover_bitmap);state.cover_bitmap=nullptr;}
-	const auto* entry=state.library?state.library->find(state.selected_path):nullptr;
-	if(!entry||entry->cover_path.empty())return;
-	HRESULT initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-	const bool uninitialize=SUCCEEDED(initialized);
-	if(FAILED(initialized)&&initialized!=RPC_E_CHANGED_MODE)return;
-	ComPtr<IWICImagingFactory> factory;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICFormatConverter> converter;
-	HRESULT result=CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.GetAddressOf()));
-	if(SUCCEEDED(result))result=factory->CreateDecoderFromFilename(entry->cover_path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,decoder.GetAddressOf());
-	if(SUCCEEDED(result))result=decoder->GetFrame(0,frame.GetAddressOf());
-	UINT width=0,height=0;
-	if(SUCCEEDED(result))result=frame->GetSize(&width,&height);
-	if(SUCCEEDED(result)&&(width==0||height==0||width>4096||height>4096||uint64_t(width)*height>16ull*1024*1024))result=E_INVALIDARG;
-	if(SUCCEEDED(result))result=factory->CreateFormatConverter(converter.GetAddressOf());
-	if(SUCCEEDED(result))result=converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppBGR,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom);
-	if(SUCCEEDED(result)){
-		const UINT stride=width*4,bytes=stride*height;std::vector<uint8_t> pixels(bytes);
-		result=converter->CopyPixels(nullptr,stride,bytes,pixels.data());
-		if(SUCCEEDED(result)){
-			BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=static_cast<LONG>(width);info.bmiHeader.biHeight=-static_cast<LONG>(height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
-			void* destination=nullptr;state.cover_bitmap=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&destination,nullptr,0);
-			if(!state.cover_bitmap)result=HRESULT_FROM_WIN32(GetLastError());
-			else std::memcpy(destination,pixels.data(),bytes);
-		}
-	}
-	converter.Reset();frame.Reset();decoder.Reset();factory.Reset();
-	if(uninitialize)CoUninitialize();
-	if(FAILED(result)&&state.cover_bitmap){DeleteObject(state.cover_bitmap);state.cover_bitmap=nullptr;}
-}
-
-void update_details(WindowState& state){
-	const LRESULT selected=SendMessageW(state.list,LB_GETCURSEL,0,0);
-	if(selected<0||static_cast<size_t>(selected)>=state.visible_paths.size()){
-		state.selected_path.clear();SetWindowTextW(state.title,L"Select a game");SetWindowTextW(state.path,L"");SetWindowTextW(state.metadata,L"");SetWindowTextW(state.playtime,L"");SetWindowTextW(state.state_label,L"");
-		for(HWND control:{state.mount,state.boot,state.remove,state.choose_cover,state.overrides,state.limit,state.mute})EnableWindow(control,FALSE);
-		if(state.cover_bitmap){DeleteObject(state.cover_bitmap);state.cover_bitmap=nullptr;}InvalidateRect(state.cover,nullptr,TRUE);return;
-	}
-	state.selected_path=state.visible_paths[static_cast<size_t>(selected)];
-	const auto* entry=state.library->find(state.selected_path);if(!entry)return;
-	SetWindowTextW(state.title,entry->title.c_str());const auto path_text=entry->path.wstring();SetWindowTextW(state.path,path_text.c_str());
-	const std::wstring code=entry->serial.empty()?L"Not detected":entry->serial;
-	const std::wstring region=entry->region.empty()?L"Unknown":entry->region;
-	const std::wstring meta=L"Game code: "+code+L"\r\nRelease region: "+region+L"\r\nLast played: "+format_date(entry->last_played_utc);
-	SetWindowTextW(state.metadata,meta.c_str());SetWindowTextW(state.playtime,(L"Total playtime: "+format_duration(state.library->playtime_seconds(*entry))).c_str());
-	const auto play_state=state.library->state(entry->path);const wchar_t* state_text=play_state==GamePlayState::Running?L"State: Running":play_state==GamePlayState::Paused?L"State: Paused":L"State: Stopped";SetWindowTextW(state.state_label,state_text);
-	SendMessageW(state.overrides,BM_SETCHECK,entry->has_host_overrides?BST_CHECKED:BST_UNCHECKED,0);
-	SendMessageW(state.limit,BM_SETCHECK,entry->limit_speed?BST_CHECKED:BST_UNCHECKED,0);SendMessageW(state.mute,BM_SETCHECK,entry->muted?BST_CHECKED:BST_UNCHECKED,0);
-	EnableWindow(state.mount,TRUE);EnableWindow(state.boot,TRUE);EnableWindow(state.remove,TRUE);EnableWindow(state.choose_cover,TRUE);EnableWindow(state.overrides,TRUE);
-	EnableWindow(state.limit,entry->has_host_overrides);EnableWindow(state.mute,entry->has_host_overrides);
-	update_cover(state);InvalidateRect(state.cover,nullptr,TRUE);
-}
-
-void rebuild_list(WindowState& state){
-	std::wstring query(32768,L'\0');const int length=GetWindowTextW(state.search,query.data(),static_cast<int>(query.size()));query.resize(length);query=lower(std::move(query));
-	std::vector<const GameEntry*> matches;
-	for(const auto& entry:state.library->entries()){
-		const auto searchable=lower(entry.title+L" "+entry.serial+L" "+entry.path.wstring());
-		if(query.empty()||searchable.find(query)!=std::wstring::npos)matches.push_back(&entry);
-	}
-	const int sort=static_cast<int>(SendMessageW(state.sort,CB_GETCURSEL,0,0));
-	if(sort==1)std::stable_sort(matches.begin(),matches.end(),[](const auto* a,const auto* b){return a->last_played_utc>b->last_played_utc;});
-	else if(sort==2)std::stable_sort(matches.begin(),matches.end(),[&state](const auto* a,const auto* b){return state.library->playtime_seconds(*a)>state.library->playtime_seconds(*b);});
-	else std::stable_sort(matches.begin(),matches.end(),[](const auto* a,const auto* b){return _wcsicmp(a->title.c_str(),b->title.c_str())<0;});
-	const auto previous=state.selected_path;state.visible_paths.clear();SendMessageW(state.list,LB_RESETCONTENT,0,0);
-	for(const auto* entry:matches){const std::wstring line=entry->title+L"   "+format_duration(state.library->playtime_seconds(*entry));SendMessageW(state.list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(line.c_str()));state.visible_paths.push_back(entry->path);}
-	LRESULT selection=LB_ERR;
-	for(size_t i=0;i<state.visible_paths.size();i++)if(!previous.empty()&&same_path(state.visible_paths[i],previous)){selection=static_cast<LRESULT>(i);break;}
-	if(selection==LB_ERR&&!state.visible_paths.empty())selection=0;
-	if(selection!=LB_ERR)SendMessageW(state.list,LB_SETCURSEL,selection,0);
-	update_details(state);
-}
-
-void refresh_controls(WindowState& state){
-	if(!state.window)return;
-		for(HWND control:{state.search,state.sort,state.list,state.title,state.path,state.metadata,state.playtime,state.state_label,state.import,state.mount,state.boot,state.remove,state.choose_cover,state.overrides,state.limit,state.mute})if(control)SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(state.font),TRUE);
-	SendMessageW(state.title,WM_SETFONT,reinterpret_cast<WPARAM>(state.title_font),TRUE);
-	rebuild_list(state);layout_window(state);InvalidateRect(state.window,nullptr,TRUE);
-}
-
-bool choose_game_file(HWND owner,std::filesystem::path& path){
-	wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=owner;dialog.lpstrFile=file;dialog.nMaxFile=static_cast<DWORD>(sizeof(file)/sizeof(file[0]));dialog.lpstrFilter=L"PS1 discs (*.cue;*.bin;*.iso)\0*.cue;*.bin;*.iso\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
-	if(!GetOpenFileNameW(&dialog))return false;
-	path=file;return true;
-}
-
-void show_error(HWND owner,const std::wstring& error,const wchar_t* title){
-	MessageBoxW(owner,error.c_str(),title,MB_OK|MB_ICONERROR);
-}
-
-void set_override(WindowState& state,int changed){
-	if(state.selected_path.empty())return;
-	const bool enabled=SendMessageW(state.overrides,BM_GETCHECK,0,0)==BST_CHECKED;
-	const bool limit=SendMessageW(state.limit,BM_GETCHECK,0,0)==BST_CHECKED;
-	const bool muted=SendMessageW(state.mute,BM_GETCHECK,0,0)==BST_CHECKED;
-	std::wstring error;
-	if(!state.library->set_host_overrides(state.selected_path,enabled,limit,muted,error)){show_error(state.window,error,L"Game profile could not be saved");return;}
-	if(!state.library->save(error)){show_error(state.window,error,L"Game library could not be saved");return;}
-	EnableWindow(state.limit,enabled);EnableWindow(state.mute,enabled);
-	if(state.actions.profile_changed&&changed!=overrides_id)state.actions.profile_changed(state.selected_path);
-	update_details(state);
-}
-
-LRESULT CALLBACK library_proc(HWND window,UINT message,WPARAM wp,LPARAM lp){
-	WindowState* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(window,GWLP_USERDATA));
-	if(message==WM_NCCREATE){auto* create=reinterpret_cast<CREATESTRUCTW*>(lp);state=static_cast<WindowState*>(create->lpCreateParams);state->window=window;SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(state));}
-	if(!state)return DefWindowProcW(window,message,wp,lp);
-	switch(message){
-	case WM_CREATE:{
-		state->background=CreateSolidBrush(ps1ui::background);state->panel=CreateSolidBrush(ps1ui::panel);
-		state->font_size=configured_font_size;rebuild_fonts(*state);
-		state->search=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(search_id)),GetModuleHandleW(nullptr),nullptr);
-		state->sort=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(sort_id)),GetModuleHandleW(nullptr),nullptr);
-		state->list=CreateWindowExW(WS_EX_CLIENTEDGE,L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(list_id)),GetModuleHandleW(nullptr),nullptr);
-		state->title=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,0,0,window,nullptr,GetModuleHandleW(nullptr),nullptr);
-		state->path=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFT|SS_NOPREFIX,0,0,0,0,window,nullptr,GetModuleHandleW(nullptr),nullptr);
-		state->metadata=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,0,0,window,nullptr,GetModuleHandleW(nullptr),nullptr);
-		state->playtime=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,0,0,window,nullptr,GetModuleHandleW(nullptr),nullptr);
-		state->state_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,0,0,window,nullptr,GetModuleHandleW(nullptr),nullptr);
-		state->cover=CreateWindowExW(WS_EX_CLIENTEDGE,L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(cover_draw_id)),GetModuleHandleW(nullptr),nullptr);
-		state->import=CreateWindowW(L"BUTTON",L"Import disc image...",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(import_id)),GetModuleHandleW(nullptr),nullptr);
-		state->mount=CreateWindowW(L"BUTTON",L"Mount disc",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(mount_id)),GetModuleHandleW(nullptr),nullptr);
-		state->boot=CreateWindowW(L"BUTTON",L"Boot / run",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(boot_id)),GetModuleHandleW(nullptr),nullptr);
-		state->choose_cover=CreateWindowW(L"BUTTON",L"Choose cover...",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(cover_id)),GetModuleHandleW(nullptr),nullptr);
-		state->remove=CreateWindowW(L"BUTTON",L"Remove",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(remove_id)),GetModuleHandleW(nullptr),nullptr);
-		state->overrides=CreateWindowW(L"BUTTON",L"Use per-game host settings when booting from this library",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(overrides_id)),GetModuleHandleW(nullptr),nullptr);
-		state->limit=CreateWindowW(L"BUTTON",L"Limit execution to modeled 1x speed",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(limit_id)),GetModuleHandleW(nullptr),nullptr);
-		state->mute=CreateWindowW(L"BUTTON",L"Mute Windows audio output",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_AUTOCHECKBOX,0,0,0,0,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(mute_id)),GetModuleHandleW(nullptr),nullptr);
-		if(!state->background||!state->panel||!state->font||!state->title_font||!state->search||!state->sort||!state->list||!state->title||!state->path||!state->metadata||!state->playtime||!state->state_label||!state->cover||!state->import||!state->mount||!state->boot||!state->choose_cover||!state->remove||!state->overrides||!state->limit||!state->mute)return -1;
-		SendMessageW(state->sort,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Name"));SendMessageW(state->sort,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Last played"));SendMessageW(state->sort,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Playtime"));SendMessageW(state->sort,CB_SETCURSEL,0,0);
-		SetWindowTextW(state->search,L"");refresh_controls(*state);return 0;}
-	case WM_PAINT:{PAINTSTRUCT paint{};HDC dc=BeginPaint(window,&paint);RECT area{};GetClientRect(window,&area);FillRect(dc,&area,state->background);const int client_width=static_cast<int>(area.right),client_height=static_cast<int>(area.bottom);ps1ui::label(dc,L"Game Library",RECT{20,16,450,54},state->title_font,ps1ui::text);ps1ui::label(dc,L"Imported disc images · play sessions are counted only while the Runner is active",RECT{450,24,client_width-20,48},state->font,ps1ui::muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);ps1ui::label(dc,L"Search",RECT{20,48,120,68},state->font,ps1ui::muted);ps1ui::label(dc,L"Sort",RECT{client_width*42/100-150,48,client_width*42/100-40,68},state->font,ps1ui::muted);const int left=std::max(340,client_width*42/100);ps1ui::box(dc,RECT{12,102,left+8,client_height-42},ps1ui::panel,ps1ui::border,8);ps1ui::box(dc,RECT{left+20,102,client_width-12,client_height-42},ps1ui::panel,ps1ui::border,8);ps1ui::label(dc,L"Cover art: PNG, JPEG, or BMP. Game code and region are detected from SYSTEM.CNF when available.",RECT{left+40,client_height-34,client_width-20,client_height-12},state->font,ps1ui::muted);EndPaint(window,&paint);return 0;}
-	case WM_ERASEBKGND:return 1;
-	case WM_CTLCOLORSTATIC:case WM_CTLCOLORLISTBOX:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,ps1ui::text);SetBkColor(dc,ps1ui::panel);return reinterpret_cast<LRESULT>(state->panel);}
-	case WM_CTLCOLORBTN:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,ps1ui::text);SetBkColor(dc,ps1ui::panel);return reinterpret_cast<LRESULT>(state->panel);}
-	case WM_CTLCOLOREDIT:{HDC dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,ps1ui::text);SetBkColor(dc,ps1ui::panel);return reinterpret_cast<LRESULT>(state->panel);}
-	case WM_DRAWITEM:{
-		auto* item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-		if(item->CtlID==cover_draw_id){FillRect(item->hDC,&item->rcItem,state->panel);if(state->cover_bitmap){BITMAP image{};if(GetObjectW(state->cover_bitmap,sizeof(image),&image)){HDC source=CreateCompatibleDC(item->hDC);if(source){auto old=SelectObject(source,state->cover_bitmap);SetStretchBltMode(item->hDC,HALFTONE);StretchBlt(item->hDC,item->rcItem.left+4,item->rcItem.top+4,item->rcItem.right-item->rcItem.left-8,item->rcItem.bottom-item->rcItem.top-8,source,0,0,image.bmWidth,image.bmHeight,SRCCOPY);SelectObject(source,old);DeleteDC(source);}}}else ps1ui::label(item->hDC,L"No cover selected",item->rcItem,state->font,ps1ui::muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return TRUE;}
-		if(item->CtlType!=ODT_BUTTON)return FALSE;
-		const bool primary=item->CtlID==boot_id||item->CtlID==import_id,pressed=(item->itemState&ODS_SELECTED)!=0,disabled=(item->itemState&ODS_DISABLED)!=0;
-		const COLORREF fill=disabled?RGB(35,36,47):primary?(pressed?RGB(118,106,220):ps1ui::accent):(pressed?RGB(47,45,66):ps1ui::panel);
-		ps1ui::box(item->hDC,item->rcItem,fill,primary?ps1ui::accent:ps1ui::border,8);
-		wchar_t text[128]{};GetWindowTextW(item->hwndItem,text,128);ps1ui::label(item->hDC,text,item->rcItem,state->font,disabled?ps1ui::muted:primary?ps1ui::background:ps1ui::text,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-		if(item->itemState&ODS_FOCUS){RECT focus=item->rcItem;InflateRect(&focus,-4,-4);DrawFocusRect(item->hDC,&focus);}return TRUE;}
-	case WM_COMMAND:{const int id=LOWORD(wp),code=HIWORD(wp);
-		if(id==search_id&&code==EN_CHANGE){rebuild_list(*state);return 0;}
-		if(id==sort_id&&code==CBN_SELCHANGE){rebuild_list(*state);return 0;}
-		if(id==list_id&&code==LBN_SELCHANGE){update_details(*state);return 0;}
-		if(code==BN_CLICKED&&(id==overrides_id||id==limit_id||id==mute_id)){set_override(*state,id);return 0;}
-		if(code!=BN_CLICKED)return 0;
-		if(id==import_id){std::filesystem::path path;if(!choose_game_file(window,path))return 0;std::wstring error;if(!state->library->import_game(path,error)||!state->library->save(error)){show_error(window,error,L"Could not import game");return 0;}rebuild_list(*state);return 0;}
-		if(state->selected_path.empty())return 0;
-		if(id==mount_id){if(state->actions.mount_disc)state->actions.mount_disc(state->selected_path);refresh_game_library_window(window);return 0;}
-		if(id==boot_id){if(state->actions.boot_disc)state->actions.boot_disc(state->selected_path);refresh_game_library_window(window);return 0;}
-		if(id==remove_id){if(MessageBoxW(window,L"Remove this entry from the library? The disc image will not be deleted.",L"Remove game",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;std::wstring error;if(!state->library->remove_game(state->selected_path,error)||!state->library->save(error)){show_error(window,error,L"Could not remove game");return 0;}state->selected_path.clear();rebuild_list(*state);return 0;}
-		if(id==cover_id){wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=file;dialog.nMaxFile=static_cast<DWORD>(sizeof(file)/sizeof(file[0]));dialog.lpstrFilter=L"Image files (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;const auto* entry=state->library->find(state->selected_path);if(!entry)return 0;const auto old_cover=entry->cover_path;std::wstring error;if(!state->library->set_cover(state->selected_path,std::filesystem::path(file),error)){show_error(window,error,L"Invalid cover image");return 0;}update_cover(*state);if(!state->cover_bitmap){state->library->set_cover(state->selected_path,old_cover,error);update_cover(*state);show_error(window,L"The selected cover image could not be decoded by Windows Imaging Component.",L"Invalid cover image");return 0;}if(!state->library->save(error)){state->library->set_cover(state->selected_path,old_cover,error);update_cover(*state);show_error(window,error,L"Could not save cover path");return 0;}update_details(*state);return 0;}
-		return 0;}
-	case WM_SIZE:layout_window(*state);return 0;
-	case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize={980,700};return 0;}
-	case WM_CLOSE:DestroyWindow(window);return 0;
-	case WM_NCDESTROY:
-		if(current_window==window)current_window=nullptr;if(pending_state==state)pending_state=nullptr;
-		if(state->cover_bitmap)DeleteObject(state->cover_bitmap);if(state->font)DeleteObject(state->font);if(state->title_font)DeleteObject(state->title_font);if(state->background)DeleteObject(state->background);if(state->panel)DeleteObject(state->panel);
-		SetWindowLongPtrW(window,GWLP_USERDATA,0);delete state;return DefWindowProcW(window,message,wp,lp);
-	}
-	return DefWindowProcW(window,message,wp,lp);
-}
-
-}
-
-void set_game_library_font_size(unsigned font_size){
-	configured_font_size=std::clamp(font_size,12u,24u);
-	if(!current_window||!IsWindow(current_window))return;auto* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(current_window,GWLP_USERDATA));if(!state)return;
-	if(state->font_size!=configured_font_size){state->font_size=configured_font_size;rebuild_fonts(*state);refresh_controls(*state);}
 }
 
 GameLibrary::GameLibrary(std::filesystem::path database_path):database_path_(std::move(database_path)){}
@@ -499,27 +260,6 @@ uint64_t GameLibrary::playtime_seconds(const GameEntry& entry) const{
 	if(state_!=GamePlayState::Running||!same_path(active_path_,entry.path))return entry.play_seconds;
 	const auto elapsed=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-active_since_).count();
 	const auto duration=elapsed>0?static_cast<uint64_t>(elapsed):0;return duration>std::numeric_limits<uint64_t>::max()-entry.play_seconds?std::numeric_limits<uint64_t>::max():entry.play_seconds+duration;
-}
-
-HWND open_game_library_window(HWND owner,GameLibrary& library,LibraryActions actions){
-	if(current_window&&IsWindow(current_window)){SetForegroundWindow(current_window);return current_window;}
-	static bool registered=false;const HINSTANCE instance=GetModuleHandleW(nullptr);
-	if(!registered){WNDCLASSW window_class{};window_class.lpfnWndProc=library_proc;window_class.hInstance=instance;window_class.hCursor=LoadCursorW(nullptr,IDC_ARROW);window_class.hbrBackground=nullptr;window_class.lpszClassName=window_class_name;if(!RegisterClassW(&window_class)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return nullptr;registered=true;}
-	auto* state=new WindowState;state->library=&library;state->actions=std::move(actions);pending_state=state;
-	HWND window=CreateWindowExW(WS_EX_DLGMODALFRAME,window_class_name,L"AVOPSEMU — Game Library",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,window_width,window_height,owner,nullptr,instance,state);
-	if(!window){if(pending_state==state){pending_state=nullptr;delete state;}return nullptr;}
-	pending_state=nullptr;current_window=window;ShowWindow(window,SW_SHOW);UpdateWindow(window);return window;
-}
-
-void refresh_game_library_window(HWND window){
-	if(!window||!IsWindow(window))return;auto* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(window,GWLP_USERDATA));if(state)refresh_controls(*state);
-}
-
-void refresh_game_library_window_live(HWND window){
-	if(!window||!IsWindow(window))return;auto* state=reinterpret_cast<WindowState*>(GetWindowLongPtrW(window,GWLP_USERDATA));if(!state||state->selected_path.empty())return;
-	const auto* entry=state->library->find(state->selected_path);if(!entry)return;
-	SetWindowTextW(state->playtime,(L"Total playtime: "+format_duration(state->library->playtime_seconds(*entry))).c_str());
-	const auto play_state=state->library->state(entry->path);const wchar_t* text=play_state==GamePlayState::Running?L"State: Running":play_state==GamePlayState::Paused?L"State: Paused":L"State: Stopped";SetWindowTextW(state->state_label,text);
 }
 
 }

@@ -133,6 +133,7 @@ uint64_t CaptureResult::total_bytes_verified()const noexcept{
 
 CaptureResult save_debug_images_detailed(const Bus& b,const std::filesystem::path& log){
  CaptureResult result;result.pixel_format="VRAM RGB555 little-endian; BMP 24-bit BGR bottom-up";
+ b.gpu.sync_vram();
  auto raw_path=log;raw_path+=".vram.bin";std::vector<uint8_t> raw;raw.reserve(b.gpu.vram.size()*2);
  for(auto pixel:b.gpu.vram){raw.push_back(uint8_t(pixel));raw.push_back(uint8_t(pixel>>8));}
  result.files.push_back(write_verified_file(raw_path,raw.data(),raw.size()));

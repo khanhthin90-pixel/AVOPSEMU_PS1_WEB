@@ -1,0 +1,65 @@
+diff --git a/system/lib/libc/emscripten_memcpy.c b/system/lib/libc/emscripten_memcpy.c
+index ce7a2ca..062e1bb 100644
+--- a/system/lib/libc/emscripten_memcpy.c
++++ b/system/lib/libc/emscripten_memcpy.c
+@@ -23,7 +23,7 @@ static void *__memcpy(void *dest, const void *src, size_t n) {
+ static void *__memcpy(void *restrict dest, const void *restrict src, size_t n) {
+   // memory.copy traps on OOB zero-length copies, but memcpy must not.
+   if (n) {
+-    __builtin_wasm_memory_copy(0, 0, dest, src, n);
++    __asm__ volatile("local.get %0\nlocal.get %1\nlocal.get %2\nmemory.copy 0, 0\n" :: "r"(dest), "r"(src), "r"(n) : "memory");
+   }
+   return dest;
+ }
+diff --git a/system/lib/libc/emscripten_memmove.c b/system/lib/libc/emscripten_memmove.c
+index 0b63c44..f981ea7 100644
+--- a/system/lib/libc/emscripten_memmove.c
++++ b/system/lib/libc/emscripten_memmove.c
+@@ -30,7 +30,7 @@ static void *__memmove(void *dest, const void *src, size_t n) {
+ static void *__memmove(void *dest, const void *src, size_t n) {
+   // memory.copy traps on OOB zero-length copies, but memmove must not.
+   if (n) {
+-    __builtin_wasm_memory_copy(0, 0, dest, src, n);
++    __asm__ volatile("local.get %0\nlocal.get %1\nlocal.get %2\nmemory.copy 0, 0\n" :: "r"(dest), "r"(src), "r"(n) : "memory");
+   }
+   return dest;
+ }
+diff --git a/system/lib/libc/emscripten_memset.c b/system/lib/libc/emscripten_memset.c
+index 7b77e8b..6bfe550 100644
+--- a/system/lib/libc/emscripten_memset.c
++++ b/system/lib/libc/emscripten_memset.c
+@@ -27,7 +27,7 @@ static __attribute__((no_sanitize("address"))) void *__memset(void *dest, int c,
+ static void *__memset(void *dest, int c, size_t n) {
+   // memory.fill traps on OOB zero-length sets, but memset must not.
+   if (n) {
+-    __builtin_wasm_memory_fill(0, dest, c, n);
++    __asm__ volatile("local.get %0\nlocal.get %1\nlocal.get %2\nmemory.fill 0\n" :: "r"(dest), "r"(c), "r"(n) : "memory");
+   }
+   return dest;
+ }
+diff --git a/tools/building.py b/tools/building.py
+index fb973f9..85e8daf 100644
+--- a/tools/building.py
++++ b/tools/building.py
+@@ -101,6 +101,8 @@ def llvm_backend_args():
+   args = ['-combiner-global-alias-analysis=false']
+ 
+   # asm.js-style exception handling
++  if not settings.DISABLE_EXCEPTION_CATCHING:  # LLVM 23, as in emsdk 6.0.x
++    args += ['-enable-emscripten-cxx-exceptions']
+   if settings.EXCEPTION_CATCHING_ALLOWED:
+     # When 'main' has a non-standard signature, LLVM outlines its content out to
+     # '__original_main'. So we add it to the allowed list as well.
+diff --git a/tools/compile.py b/tools/compile.py
+index 4bf9dd5..499c21f 100644
+--- a/tools/compile.py
++++ b/tools/compile.py
+@@ -38,7 +38,7 @@ def get_clang_flags(user_args):
+   if settings.DISABLE_EXCEPTION_CATCHING and not settings.WASM_EXCEPTIONS:
+     flags.append('-fignore-exceptions')
+   elif not settings.DISABLE_EXCEPTION_CATCHING:
+-    flags.append('-femscripten-exceptions')
++    pass  # LLVM 23: enabled by the backend arg in building.llvm_backend_args()
+ 
+   if settings.INLINING_LIMIT:
+     flags.append('-fno-inline-functions')

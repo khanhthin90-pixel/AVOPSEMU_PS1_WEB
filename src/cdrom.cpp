@@ -69,7 +69,9 @@ void Cdrom::tick(){
  }
  // Drive reception is independent of the host FIFO: raw-sector consumers may
  // leave 280 ECC bytes after a 12-byte header + 2048-byte DMA payload.
- if(reading&&!sector_delay&&!sector_pending){
+ // Like the real drive, a sector the host never requested is overwritten by the next one (new INT1); stalling here hangs
+ // games that skip a sector until their own timeout.
+ if(reading&&!sector_delay&&(!sector_pending||!requested)){
   try{
    if(disc.track(lba).mode==DiscImage::Mode::Audio)throw std::runtime_error("CDDA playback not implemented");
    const auto raw=disc.raw(lba);if(!data.empty()){sectors_with_fifo_tail++;record("fifo-tail",0);}last_lba=lba++;std::copy_n(raw.begin()+12,8,last_header.begin());header_valid=true;

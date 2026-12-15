@@ -2,10 +2,8 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <string>
 #include <vector>
-#include <windows.h>
 
 namespace avopsui {
 
@@ -52,16 +50,5 @@ private:
 	std::chrono::steady_clock::time_point active_since_{};
 	uint64_t active_started_utc_=0;
 };
-
-struct LibraryActions {
-	std::function<void(const std::filesystem::path&)> mount_disc;
-	std::function<void(const std::filesystem::path&)> boot_disc;
-	std::function<void(const std::filesystem::path&)> profile_changed;
-};
-
-HWND open_game_library_window(HWND owner,GameLibrary& library,LibraryActions actions);
-void set_game_library_font_size(unsigned font_size);
-void refresh_game_library_window(HWND window);
-void refresh_game_library_window_live(HWND window);
 
 }

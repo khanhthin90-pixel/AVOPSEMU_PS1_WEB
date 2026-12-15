@@ -2,13 +2,22 @@
 #include <cstdint>
 #include <vector>
 #include <array>
+#include "gpu_backend.hpp"
 namespace ps1 {
 // Functional VRAM command subset, not a timing-accurate display controller.
 struct Gpu {
- std::vector<uint16_t> vram=std::vector<uint16_t>(1024*512);
+ // Mutable: with a GPU backend this is only a readback copy that const callers (debug dumps, display) refresh on demand.
+ mutable std::vector<uint16_t> vram=std::vector<uint16_t>(1024*512);
+ // GPU renderer. nullptr = software renderer on `vram`. Non-owning; must outlive this Gpu.
+ GpuBackend* backend=nullptr;
+ mutable bool vram_stale=false; // backend drew since `vram` was last read back
+ std::vector<uint16_t> upload_buffer,read_buffer; // staging for GP0(A0h) / GP0(C0h) when backend is set
+ void sync_vram()const; // no-op without backend; otherwise makes `vram` match the GPU
+ void flush_partial_upload(); // GP1 reset in the middle of GP0(A0h): keep the pixels already received
  std::array<uint32_t,12> packet{};
  unsigned count=0;
  uint64_t words=0,polygons=0,rectangles=0,line_segments=0;
+ uint64_t ignored_commands=0; // GP0 NOP/mirror and GP1 N/A commands that were accepted and ignored
    uint64_t raster_time_ns=0;
  std::array<uint32_t,64> history{};
  struct Vertex {int x=0,y=0,u=0,v=0;uint32_t color=0;};
@@ -20,6 +29,12 @@ struct Gpu {
  uint32_t polyline_color=0;
  Vertex polyline_vertex{};
  void render_line(Vertex a,Vertex b,bool semi);
+ // GPU-backend encoders (gpu_submit.cpp); the CPU rasterizer code paths are untouched.
+ void fill_texture_fields(GpuPrim& p,uint16_t clut)const;
+ bool texture_blank()const{return (draw_mode&0x800)&&allow_texture_y512;}
+ void submit_triangle(const Vertex& a,const Vertex& b,const Vertex& c,int64_t area,int x0,int x1,int y0,int y1,uint16_t clut,bool textured,bool raw,bool semi,bool dither);
+ void submit_rectangle(int x,int y,int x0,int x1,int y0,int y1,unsigned u,unsigned v,int du,int dv,uint16_t clut,uint32_t color,bool textured,bool raw,bool semi);
+ void submit_line(const Vertex& a,const Vertex& b,bool semi,unsigned points);
  void line_packet();
  void polyline_word(uint32_t word);
  void polygon_packet();
@@ -38,6 +53,11 @@ struct Gpu {
  unsigned video_fraction=0,video_dot=0,video_line=0;
  bool video_field=false,video_vblank=true;
  uint64_t video_frames=0,vblank_events=0;
+ // Optional passive observer, called from tick_video_event() at the exact tick that enters VBlank (after backend flush).
+ // It must only read the Gpu: it runs inside the device tick and may not touch the Bus or the CPU. nullptr (default) = no effect.
+ using VBlankObserver=void(*)(void* user,const Gpu& gpu);
+ VBlankObserver vblank_observer=nullptr;
+ void* vblank_observer_user=nullptr;
  void update_video_status();
 	void update_hblank_range();
  unsigned pixel_fraction=0,timer_dots=0;

@@ -1,4 +1,5 @@
 #include "frontend_settings.hpp"
+#include <windows.h>
 #include <iostream>
 #include <stdexcept>
 
@@ -12,12 +13,12 @@ int main(){
 		directory=std::filesystem::temp_directory_path()/(L"avopsemu-frontend-settings-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
 		std::filesystem::create_directories(directory);
 		const auto path=directory/L"settings.ini";
-		avopsui::Preferences source;source.theme=avopsui::Theme::Light;source.accent=2;source.font_size=20;source.show_status=false;source.muted=true;source.limit_speed=false;source.stretch_screen=true;source.fullscreen=true;source.window_width=1600;source.window_height=1000;source.bios_path=L"C:\\BIOS\\test.bin";source.keyboard_keys[14]='C';
+		avopsui::Preferences source;source.theme=avopsui::Theme::Light;source.accent=2;source.font_size=20;source.show_status=false;source.muted=true;source.limit_speed=false;source.stretch_screen=true;source.hardware_presenter=true;source.hardware_filter=1;source.hardware_scanlines=true;source.integer_scaling=true;source.fullscreen=true;source.window_width=1600;source.window_height=1000;source.bios_path=L"C:\\BIOS\\test.bin";source.keyboard_keys[14]='C';
 		std::wstring error;if(!avopsui::write_preferences(path,source,error)){std::wcerr<<error<<L'\n';throw std::runtime_error("atomic settings write");}
 		const auto loaded=avopsui::read_preferences(path);check(loaded.error.empty()&&loaded.found&&!loaded.migrated,"settings reload result");
 		check(loaded.value.theme==source.theme&&loaded.value.accent==source.accent&&loaded.value.font_size==source.font_size,"theme/accent/font round trip");
 		check(!loaded.value.show_status&&loaded.value.muted&&!loaded.value.limit_speed,"boolean settings round trip");
-		check(loaded.value.stretch_screen&&loaded.value.fullscreen,"display settings round trip");
+		check(loaded.value.stretch_screen&&loaded.value.fullscreen,"display settings round trip");check(loaded.value.hardware_presenter,"hardware presenter round trip");check(loaded.value.hardware_filter==1&&loaded.value.hardware_scanlines&&loaded.value.integer_scaling,"scaling options round trip");
 		check(loaded.value.window_width==source.window_width&&loaded.value.window_height==source.window_height&&loaded.value.bios_path==source.bios_path,"window and BIOS path round trip");
 		check(loaded.value.keyboard_keys==source.keyboard_keys,"keyboard mapping round trip");
 

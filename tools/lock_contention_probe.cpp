@@ -1,5 +1,5 @@
 // Contention probe: BIOS-driven Runner + simulated Audio worker + simulated UI thread,
-// using the same lock pattern as audio_win32.cpp / winmain.cpp.
+// using the same lock pattern as audio_win32.cpp / the removed Win32 frontend (winmain.cpp).
 #include "core.hpp"
 #include "runner.hpp"
 #if __has_include("machine_mutex.hpp")
@@ -32,7 +32,7 @@ int main(int argc,char** argv){
     last=acq;}
    audio_frames+=incoming.size()/2;}
  });
- std::thread ui([&]{ // same pattern as the paint/state poll in winmain.cpp: ~60 Hz, short critical section
+ std::thread ui([&]{ // same pattern as the paint/state poll of the removed Win32 frontend: ~60 Hz, short critical section
   while(!stop){std::this_thread::sleep_for(std::chrono::milliseconds(16));
    const auto t0=Clock::now();
    {std::lock_guard<Mx> lock(machine);ui_wait.push_back(ms(Clock::now()-t0));

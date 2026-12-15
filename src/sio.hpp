@@ -48,6 +48,24 @@ struct Sio {
  uint8_t last_tx=255;
  void start_transfer(uint8_t value);
  void tick(uint64_t clock=0);
+ bool active()const{return tx_busy|bool(ack_delay)|bool(ack_width)|bool(irq_reassert);}
+ // Number of following ticks that only count timers down (0: the next tick does more, e.g. a timer reaches 0 and fires an
+ // event, ACK edge, IRQ or transfer completion; UINT_MAX: nothing is counting). Every counter must stay >= 1 after those ticks.
+ unsigned quiet_ticks()const{
+  unsigned bound=~0u;
+  auto limit=[&](unsigned c){if(!c)return true;if(c<2)return false;if(c-1<bound)bound=c-1;return true;};
+  if(!limit(irq_reassert)||!limit(ack_width)||!limit(ack_delay))return 0;
+  if(tx_busy&&(!limit(tx_ready_delay)||tx_delay<2))return 0;
+  if(tx_busy&&tx_delay-1<bound)bound=tx_delay-1;
+  return bound;
+ }
+ // Same state change as quiet_ticks() calls of tick(): precondition n <= quiet_ticks().
+ void quiet_advance(unsigned n){
+  if(irq_reassert)irq_reassert-=n;
+  if(ack_width)ack_width-=n;
+  if(ack_delay)ack_delay-=n;
+  if(tx_busy){if(tx_ready_delay)tx_ready_delay-=n;tx_delay-=n;}
+ }
  uint8_t read(unsigned offset);
  void write(unsigned offset,uint8_t value);
 };

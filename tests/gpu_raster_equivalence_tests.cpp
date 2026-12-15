@@ -43,6 +43,27 @@ int main(){try{
   if(a.vram!=b.vram)throw std::runtime_error("incremental raster differs from v30.1 reference at case "+std::to_string(test));
   cases++;
  }
+ // Texture feedback: the texture page (or the CLUT) overlaps the pixels being drawn, so pixel n+1 may read what pixel n just wrote.
+ // The SIMD path batches eight pixels and must detect this and fall back to strictly sequential order.
+ for(unsigned test=0;test<900;test++){
+  a.vram=background;a.left=0;a.top=0;a.right=1023;a.bottom=511;a.force_mask=test&1;a.check_mask=test&2;
+  const unsigned depth=test%3,feedback_clut=(test/3)%3==2&&depth<2;
+  a.texture_window=0;
+  const unsigned page_x=feedback_clut?2+rng()%6:rng()%2,page_y=rng()%2; // pages 2.. are clear of columns 0..127
+  a.draw_mode=page_x|(page_y<<4)|(depth<<7)|(unsigned(rng()%4)<<5);b=a;
+  const int shift=1+int(rng()%9);const unsigned scale=depth==0?4:depth==1?2:1;
+  const int y0=int(page_y*256+rng()%40),x0=int(rng()%8);
+  const int span=depth==0?48:depth==1?90:120;
+  auto vertex=[&](int x,int y){return Vertex{x,y,int(std::clamp((x-shift)*int(scale),0,255)),int(std::clamp(y&255,0,255)),uint32_t(rng())};};
+  auto v0=vertex(x0,y0),v1=vertex(x0+span,y0),v2=vertex(x0,y0+20+int(rng()%20));
+  if(test%4==0)v1.color=v2.color=v0.color;
+  uint16_t clut=uint16_t(rng());
+  if(feedback_clut)clut=uint16_t(((y0+int(rng()%10))<<6)|(rng()%4)); // CLUT row inside the drawn rows, columns 0..63
+  const bool dither=test&8;
+  a.render_triangle(v0,v1,v2,clut,true,false,false,dither);reference_triangle(b,v0,v1,v2,clut,true,false,false,dither);
+  if(a.vram!=b.vram)throw std::runtime_error("texture/CLUT feedback differs from sequential reference at case "+std::to_string(test));
+  cases++;
+ }
  // VRAM->VRAM copy (GP0 80h), CPU->VRAM upload (A0h) and VRAM->CPU read (C0h) against the plain sequential reference.
  for(unsigned test=0;test<600;test++){
   a.vram=background;a.force_mask=test&1;a.check_mask=test&2;b=a;

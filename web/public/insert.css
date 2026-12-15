@@ -1,0 +1,55 @@
+#insert{border:0;border-radius:16px;padding:16px;width:min(760px,94vw);background:#fff;color:#1d2030;text-align:center;overflow:hidden}
+#insert::backdrop{background:rgba(5,6,14,.88)}
+.console{position:relative;margin-top:14%}
+.console img{display:block;width:100%}
+.console>:not(img){position:absolute;pointer-events:none}
+.tray,.under{left:24.9%;top:9.8%;width:52.9%;height:51%;border-radius:50%}
+.tray{background:radial-gradient(#3b3e47 55%,#17181d 56%,#24262d);opacity:0;transition:opacity .1s .1s}
+.tray i{position:absolute;inset:42% 43%;border-radius:50%;background:#9da1ab;box-shadow:0 3px 0 #555}
+.lid{inset:0;background:url(ps1.png) center/100% 100%;clip-path:ellipse(26.5% 25.5% at 51.4% 35.3%);transform-origin:51.4% 9.8%;transition:transform .35s ease-in .35s}
+.under{background:linear-gradient(#83868f,#b4b7be);box-shadow:inset 0 0 0 6px #9a9da6;transform-origin:50% 0;transform:scaleY(0);transition:transform .35s ease-in}
+.opened .tray{opacity:1}
+.opened .lid{transform:scaleY(0);transition-delay:0s;transition-timing-function:ease-in}
+.opened .under{transform:scaleY(-.5);transition:transform .4s ease-out .35s}
+.opened.closed .under{transform:scaleY(0);transition:transform .35s ease-in}
+.opened.closed .lid{transform:none;transition:transform .35s ease-out .35s}
+.opened.closed .tray{opacity:0;transition-delay:.7s}
+.cd{left:29.5%;top:13%;width:44%;aspect-ratio:1;transform-origin:50% 0;transform:translateY(-45%) scaleY(.58);opacity:0;transition:transform 1.1s cubic-bezier(.3,.7,.3,1),opacity .3s}
+.cd div{width:100%;height:100%;border-radius:50%;background:radial-gradient(circle,transparent 6%,#d8dbe2 7% 16%,transparent 17%),conic-gradient(#23264a,#3d4a8c,#23264a,#3d4a8c,#23264a);box-shadow:0 0 0 3px #c9ccd4}
+.cd span{position:absolute;left:12%;right:12%;top:68%;color:#fff;font:600 clamp(10px,2vw,15px) 'Chakra Petch',sans-serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.loaded .cd{opacity:1;transform:translateY(0) scaleY(.58)}
+.loaded.closed .cd{opacity:0;transition:opacity .1s .5s}
+.seated .cd{transition:opacity .2s .45s}
+.out .cd{transition:transform 1.1s ease-in,opacity .3s .8s}
+.press{width:12.6%;height:13%;border-radius:50%;background:#000;opacity:0;transition:opacity .15s}
+.press.open{left:70.6%;top:58.3%}.press.power{left:8.3%;top:38.2%}
+.push-open:not(.opened) .press.open,.push-power:not(.on) .press.power{opacity:.3}
+.led{left:9.9%;top:52.6%;width:1.5%;aspect-ratio:1;border-radius:50%}
+.on .led{background:#5dff7a;box-shadow:0 0 12px 5px #5dff7a}
+#insert p{min-height:1.5em;margin:10px 0;font-weight:600}
+
+/* TV CRT: vỏ, mặt kính cong, vạch quét */
+#tv{width:var(--screen-w,min(100%,calc((100vh - 250px) * 4 / 3)));max-width:100%;margin:0 auto;padding:22px 22px 0;box-sizing:border-box;border-radius:26px;background:linear-gradient(#55565c,#2b2c31);box-shadow:inset 0 2px 0 #7b7d85,0 14px 30px #0008}
+#tv #screen{width:100%;border-radius:6% / 8%;box-shadow:0 0 0 8px #101114}
+#tv #screen::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:repeating-linear-gradient(transparent 0 2px,#0005 2px 3px);box-shadow:inset 0 0 60px #000c}
+#tv #screen:fullscreen{width:100vw;border-radius:0}
+.tvfoot{display:flex;justify-content:flex-end;align-items:center;gap:14px;height:52px;padding:8px 12px 0}
+.tvfoot::before{content:"";flex:1;height:18px;margin-right:auto;background:repeating-linear-gradient(90deg,#17181b 0 4px,transparent 4px 9px);max-width:45%}
+.tvfoot i{width:26px;height:26px;margin-left:auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,#9a9ca4,#34353a)}
+.tvfoot i+i{margin-left:0}
+#screen.crt-on #video,#screen.crt-on #idle{animation:crt .9s ease-out}
+@keyframes crt{0%{transform:scale(0,.004);filter:brightness(8)}40%{transform:scale(1,.006);filter:brightness(6)}100%{transform:none;filter:none}}
+
+/* Smart TV: viền mỏng, màn 16:9, hình 4:3 ở giữa, không vạch quét */
+#tv.smart{width:calc(var(--screen-w, (100vh - 220px) * 4 / 3) * 4 / 3 + 16px);padding:8px 8px 0;border-radius:8px;background:#0c0d10;box-shadow:0 0 0 1px #4a4d55,0 14px 30px #0008}
+#tv.smart #screen{border-radius:2px;box-shadow:none}
+#tv.smart #screen:not(:fullscreen){aspect-ratio:16/9}
+#tv.smart #screen:not(:fullscreen) #video{width:75%;height:100%}
+#tv.smart #video{image-rendering:pixelated}
+#tv.smart #screen::after{display:none}
+#tv.smart .tvfoot{height:16px;padding:0;justify-content:center;position:relative;margin-bottom:22px}
+#tv.smart .tvfoot::before{flex:none;margin:0;width:6px;height:6px;border-radius:50%;background:#e8eaf0}
+#tv.smart .tvfoot i{display:none}
+#tv.smart .tvfoot::after{content:"";position:absolute;top:16px;left:35%;right:35%;height:22px;background:linear-gradient(#2c2e34 60%,#55585f 60%);clip-path:polygon(44% 0,56% 0,56% 60%,100% 60%,100% 100%,0 100%,0 60%,44% 60%)}
+#tv.smart #screen.crt-on #video,#tv.smart #screen.crt-on #idle{animation:fadein .6s ease-out}
+@keyframes fadein{from{opacity:0}}

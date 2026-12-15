@@ -1,4 +1,5 @@
 #include "frontend_library.hpp"
+#include <windows.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>

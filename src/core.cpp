@@ -11,7 +11,13 @@
 // Portable inlining hints (GCC/Clang use attributes, MSVC uses declspec/forceinline).
 #if defined(_MSC_VER) && !defined(__clang__)
 #define AVOPSEMU_COLD_NOINLINE __declspec(noinline)
+// Placed after a lambda parameter list. MSVC 16.7+ accepts [[msvc::forceinline]] there; without it the hot lambdas of
+// step_impl/run_fast are only inlined when the compiler heuristic decides to.
+#if _MSC_VER >= 1927
+#define AVOPSEMU_INLINE_LAMBDA [[msvc::forceinline]]
+#else
 #define AVOPSEMU_INLINE_LAMBDA
+#endif
 #define AVOPSEMU_UNLIKELY(x) (x)
 #else
 #define AVOPSEMU_COLD_NOINLINE __attribute__((noinline,cold))
@@ -99,6 +105,7 @@ template<bool Quiet> bool Bus::tick_impl(CpuProfileCounters* profile){
   }
  }
  }
+ else{cd.quiet_advance(1);sio[0].quiet_advance(1);sio[1].quiet_advance(1);} // Quiet: those ticks only count down (see quiet_ticks)
  const unsigned mode0=timers[0].mode,mode1=timers[1].mode;
  const unsigned sources=((mode0>>8)&1u)|((((mode0&1u)|((mode1>>8)&1u)))<<1); // bit0: dot clock, bit1: HBlank (timer 0 sync / timer 1 clock)
  bool vblank=false;
@@ -161,8 +168,7 @@ template<bool Quiet> bool Bus::tick_impl(CpuProfileCounters* profile){
 void Bus::tick_timers(CpuProfileCounters* profile){tick_impl<false>(profile);}
 bool Bus::devices_quiet()const{
  if(dma[2].chop_wait|dma[3].chop_wait|dma[4].chop_wait)return false;
- for(const auto& port:sio)if(port.tx_busy|bool(port.ack_delay)|bool(port.ack_width)|bool(port.irq_reassert))return false;
- if(bool(cd.audio_start_delay)|bool(cd.irq_delay)|bool(cd.response_delay)|cd.busy|cd.reading|!cd.events.empty()|!cd.pending.empty())return false;
+ if(!cd.quiet_ticks()||!sio[0].quiet_ticks()||!sio[1].quiet_ticks())return false;
  return !(bool(dma[3].control&(1u<<24))|bool(dma[0].control&(1u<<24))|bool(dma[1].control&(1u<<24))|((dma[2].control&0x1000100u)==0x1000100u)|((dma[4].control&0x1000100u)==0x1000100u));
 }
 // Back-to-back device ticks with no CPU activity between them (instruction issue + load wait states).
@@ -173,6 +179,8 @@ bool Bus::devices_quiet()const{
 unsigned Bus::quiet_span(unsigned limit)const{
  if(spu.sample_clock>=767)return 0;
  unsigned span=std::min(limit,767u-spu.sample_clock);
+ // CD/SIO timers that are only counting down (see Cdrom::quiet_ticks / Sio::quiet_ticks) bound the span: the tick that fires an event is exact.
+ span=std::min({span,cd.quiet_ticks(),sio[0].quiet_ticks(),sio[1].quiet_ticks()}); // timers counting down stay >=1: the tick that fires an event is exact
  const unsigned sources=((timers[0].mode&0x100)?1:0)|(((timers[0].mode&1)||(timers[1].mode&0x100))?2:0);
  span=std::min(span,gpu.video_quiet_ticks(sources));
  if(span<2)return 0;
@@ -188,9 +196,11 @@ void Bus::tick_timers_batch(unsigned count){
  while(count){
   if(!devices_quiet()){tick_impl<false>(nullptr);count--;continue;}
   while(count){
+   // A tick that fires a CD/SIO timer event needs the full tick: leave the quiet loop so devices_quiet() is re-evaluated.
+   if(!cd.quiet_ticks()||!sio[0].quiet_ticks()||!sio[1].quiet_ticks())break;
    const unsigned span=quiet_span(count);
    if(span>=2){
-    cd.clocks+=span;gpu.video_advance_quiet(span);
+    cd.clocks+=span;cd.quiet_advance(span);sio[0].quiet_advance(span);sio[1].quiet_advance(span);gpu.video_advance_quiet(span);
     timers[0].advance_quiet(0,0,gpu.video_hblank,span);
     timers[1].advance_quiet(1,0,gpu.video_vblank,span);
     timers[2].advance_quiet(2,0,false,span);
@@ -206,7 +216,7 @@ void Bus::advance_quiet_known(unsigned count){
  // bulk branch, and this is the same body. A single tick is the ordinary exact tick, as in tick_timers_batch.
  if(count==0)return;
  if(count==1){tick_impl<false>(nullptr);return;}
- cd.clocks+=count;gpu.video_advance_quiet(count);
+ cd.clocks+=count;cd.quiet_advance(count);sio[0].quiet_advance(count);sio[1].quiet_advance(count);gpu.video_advance_quiet(count);
  timers[0].advance_quiet(0,0,gpu.video_hblank,count);
  timers[1].advance_quiet(1,0,gpu.video_vblank,count);
  timers[2].advance_quiet(2,0,false,count);
@@ -596,19 +606,19 @@ template<bool Profile,bool Defer> void Cpu::step_impl() {
     auto branch=[&](bool take) AVOPSEMU_INLINE_LAMBDA {delay_slot=true;branch_taken=take;if(take)next_pc=ip+4+(imm<<2);};
     auto arithmetic=[&](unsigned reg,int64_t value) AVOPSEMU_INLINE_LAMBDA {if(value>2147483647ll||value< -2147483648ll)exception(12);else put(reg,uint32_t(value));};
     const uint32_t address=a+imm;
-    auto bus_read8=[&](uint32_t target)->uint8_t AVOPSEMU_INLINE_LAMBDA {
+    auto bus_read8=[&](uint32_t target) AVOPSEMU_INLINE_LAMBDA ->uint8_t {
 #ifdef AVOPSEMU_ENABLE_CPU_PROFILE
         if(profile_sample){profile_counters.bus_access_calls++;const auto start=CpuProfileClock::now();const auto value=bus.read8(target);profile_counters.bus_read_ns+=cpu_profile_elapsed_ns(start,profile_counters.clock_pair_overhead_ns);return value;}
 #endif
         return cpu_read8(bus,target);
     };
-    auto bus_read16=[&](uint32_t target)->uint16_t AVOPSEMU_INLINE_LAMBDA {
+    auto bus_read16=[&](uint32_t target) AVOPSEMU_INLINE_LAMBDA ->uint16_t {
 #ifdef AVOPSEMU_ENABLE_CPU_PROFILE
         if(profile_sample){profile_counters.bus_access_calls++;const auto start=CpuProfileClock::now();const auto value=bus.read16(target);profile_counters.bus_read_ns+=cpu_profile_elapsed_ns(start,profile_counters.clock_pair_overhead_ns);return value;}
 #endif
         return cpu_read16(bus,target);
     };
-    auto bus_read32=[&](uint32_t target)->uint32_t AVOPSEMU_INLINE_LAMBDA {
+    auto bus_read32=[&](uint32_t target) AVOPSEMU_INLINE_LAMBDA ->uint32_t {
 #ifdef AVOPSEMU_ENABLE_CPU_PROFILE
         if(profile_sample){profile_counters.bus_access_calls++;const auto start=CpuProfileClock::now();const auto value=bus.read32(target);profile_counters.bus_read_ns+=cpu_profile_elapsed_ns(start,profile_counters.clock_pair_overhead_ns);return value;}
 #endif

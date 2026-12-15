@@ -20,6 +20,7 @@ inline DisplayView display_view(const Gpu& gpu){
 }
 inline uint32_t display_pixel(const Gpu& gpu,const DisplayView& v,unsigned x,unsigned y){
  if(v.disabled)return 0;
+ gpu.sync_vram(); // GPU renderer: refresh the CPU copy once per change, not per pixel
  if(!v.rgb24)return gpu.rgb(v.x+x,v.y+y);
  const unsigned row=((v.y+y)&511)*1024;
  auto byte=[&](unsigned i){i&=2047;return unsigned(gpu.vram[row+i/2]>>((i&1)*8))&255;};
@@ -28,6 +29,7 @@ inline uint32_t display_pixel(const Gpu& gpu,const DisplayView& v,unsigned x,uns
 }
 inline void display_pixels(const Gpu& gpu,const DisplayView& view,uint32_t* output){
  if(!view.width||!view.height)return;
+ gpu.sync_vram();
   const std::size_t pixel_count=std::size_t(view.width)*view.height;
  if(view.disabled){std::fill_n(output,pixel_count,0u);return;}
  if(!view.rgb24){
@@ -51,6 +53,7 @@ inline void display_pixels(const Gpu& gpu,const DisplayView& view,uint32_t* outp
 }
 inline void snapshot_display_vram(const Gpu& source,Gpu& snapshot,const DisplayView& view){
  if(view.disabled)return;
+ source.sync_vram();
  const unsigned row_words=view.rgb24?(view.width*3+1)/2:view.width;
  const unsigned copy_words=std::min(row_words,1024u);
  for(unsigned y=0;y<view.height;y++){
@@ -64,10 +67,12 @@ inline void snapshot_display_vram(const Gpu& source,Gpu& snapshot,const DisplayV
  }
 }
 struct ViewRect {int x=0,y=0,width=0,height=0;};
-inline ViewRect fit_display(int width,int height,bool stretch=false){
+inline ViewRect fit_display(int width,int height,bool stretch=false,unsigned integer_lines=0){
  if(width<=0||height<=0)return {};
   if(stretch)return {0,0,width,height};
  int w=width,h=width*3/4;if(h>height){h=height;w=height*4/3;}
+ // Integer scaling: each source line covers the same number of host lines; 4:3 is kept.
+ if(integer_lines&&unsigned(h)>=integer_lines){h-=int(unsigned(h)%integer_lines);w=h*4/3;}
  return {(width-w)/2,(height-h)/2,w,h};
 }
 }

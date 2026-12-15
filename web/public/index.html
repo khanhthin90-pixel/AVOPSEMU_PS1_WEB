@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a0c16">
+<meta name="description" content="AVOPSEMU: trình giả lập PlayStation 1 chạy bằng WebAssembly trong trình duyệt.">
+<title>AVOPSEMU | PlayStation 1 on the web</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="insert.css">
+</head>
+<body data-page="home">
+<header><a class="logo" href="#home">AVOPSEMU</a><nav><a href="#home">Home</a><a href="#play">Play</a><a href="#library">Game Library</a><a href="#downloads">Downloads</a><a href="#about">About</a></nav><div id="status">Chưa có phiên</div></header>
+
+<section class="page" data-name="home">
+  <div class="hero"><div>
+    <h1>AVOPSEMU</h1>
+    <p class="tag" lang="en">PLAYSTATION 1. REIMAGINED FOR THE WEB.</p>
+    <p>Giả lập PS1 thử nghiệm, lõi C++ biên dịch sang WebAssembly. Mang BIOS và đĩa game hợp pháp của bạn.</p>
+    <a class="cta" href="#play">PLAY NOW</a>
+  </div><div class="disc" aria-hidden="true"></div></div>
+  <ul class="feats"><li><h3>Chạy ngay trong trình duyệt</h3><p>Không cần cài đặt. Chọn BIOS và đĩa của bạn rồi khởi động.</p></li><li><h3>CUE/BIN và ISO</h3><p>Chọn file .cue cùng mọi .bin đi kèm, hoặc một file .iso.</p></li><li><h3>Bàn phím, tay cầm, cảm ứng</h3><p>Phím mặc định hoặc WASD, gamepad chuẩn và nút trên màn hình.</p></li><li><h3>File ở lại máy bạn</h3><p>Game và BIOS không được gửi đi đâu.</p></li></ul>
+  <div class="tech"><h2>Công nghệ WebAssembly</h2><p>CPU, GPU, SPU, GTE, DMA và CD-ROM nằm trong lõi C++ chạy bằng WebAssembly. Hình được vẽ lên canvas, âm thanh phát qua AudioWorklet, nhịp chạy bám theo xung 33,8688 MHz của PS1. Tốc độ thực tế tùy máy và tùy game.</p></div>
+  <ul class="links"><li><h3>Kênh YouTube</h3><a href="https://www.youtube.com/@AVOPSEMU" target="_blank" rel="noopener">@AVOPSEMU</a></li><li><h3>Trang chủ dự án</h3><a href="https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1" target="_blank" rel="noopener">nguyenthithinhbl88-code/AVOPSEMU_PS1</a></li><li><h3>Nhánh fork bản Web</h3><a href="https://github.com/khanhthin90-pixel/AVOPSEMU_PS1_WEB" target="_blank" rel="noopener">khanhthin90-pixel/AVOPSEMU_PS1_WEB</a></li></ul>
+</section>
+
+<section class="page" data-name="play">
+  <div id="banner" role="alert" hidden></div>
+  <main>
+  <section id="stage">
+    <div id="tv"><div id="screen"><canvas id="video" width="320" height="240"></canvas><div id="idle">Nạp BIOS và đĩa, rồi bấm <b>Khởi động</b></div></div>
+    <div class="tvfoot" aria-hidden="true"><i></i><i></i></div></div>
+    <div id="bar">
+      <button id="boot" class="primary">Khởi động</button>
+      <button id="pause" disabled>Tạm dừng</button>
+      <button id="reset" disabled>Reset</button>
+      <button id="eject" disabled>Đẩy đĩa</button>
+      <button id="swap" disabled>Đổi đĩa</button>
+      <button id="full">Toàn màn hình</button>
+      <button id="padToggle" aria-pressed="false">Gamepad cảm ứng</button>
+    </div>
+  <div id="touch" hidden><div class="sh"><button type="button" data-bit="10" class="k10">L1</button><button type="button" data-bit="8" class="k8">L2</button><button type="button" data-bit="9" class="k9">R2</button><button type="button" data-bit="11" class="k11">R1</button></div><div class="cross"><button type="button" data-bit="4" class="k4">▲</button><button type="button" data-bit="7" class="k7">◀</button><button type="button" data-bit="5" class="k5">▶</button><button type="button" data-bit="6" class="k6">▼</button></div><div class="mid"><button type="button" data-bit="0" class="k0">Select</button><button type="button" data-bit="3" class="k3">Start</button></div><div class="cross face"><button type="button" data-bit="12" class="k12">△</button><button type="button" data-bit="15" class="k15">□</button><button type="button" data-bit="13" class="k13">○</button><button type="button" data-bit="14" class="k14">✕</button></div></div></section>
+  <aside>
+    <section class="panel"><h2>Nạp file</h2>
+      <label class="file"><span>BIOS (512 KiB, .bin)</span><input id="bios" type="file" accept=".bin,.rom"></label>
+      <div id="biosInfo" class="hint">Chưa có BIOS</div>
+      <label class="file"><span>Đĩa: chọn .cue cùng mọi .bin (hoặc .iso)</span><input id="disc" type="file" multiple accept=".cue,.bin,.iso,.img"></label>
+      <div id="discInfo" class="hint">Không có đĩa: chạy shell BIOS</div>
+      <progress id="load" max="1" value="0" hidden></progress>
+      <p class="hint">File chỉ được đọc trong trình duyệt, không gửi đi đâu. BIOS được nhớ trong IndexedDB của trang này.</p>
+    </section>
+    <section class="panel"><h2>Tùy chọn</h2>
+      <label class="row">Kiểu TV <select id="tvModel"><option value="crt">CRT cổ điển</option><option value="smart">Smart TV (sắc nét)</option></select></label>
+      <label class="row">Kích thước màn hình <select id="size"><option value="0">Vừa cửa sổ</option><option value="320">320 × 240</option><option value="480">480 × 360</option><option value="640">640 × 480</option><option value="800">800 × 600</option><option value="960">960 × 720</option><option value="1280">1280 × 960</option></select></label>
+      <label><input id="limit" type="checkbox" checked> Giới hạn tốc độ 1x</label>
+      <label><input id="fast" type="checkbox" checked> CPU run nhanh</label>
+      <label><input id="licensed" type="checkbox"> Ép đĩa không phải PS1 (GetID hợp lệ)</label>
+      <label><input id="smooth" type="checkbox"> Làm mịn hình</label>
+      <label><input id="wasd" type="checkbox"> Phím kiểu WASD</label>
+      <label><input id="mute" type="checkbox"> Tắt tiếng</label>
+      <label class="row">Âm lượng <input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+      <p class="hint">Đổi “CPU run nhanh” và “Ép đĩa” có hiệu lực ở lần Khởi động/Reset kế tiếp hoặc ngay nếu đang chạy.</p>
+    </section>
+    <section class="panel"><h2>Thông số</h2><table id="stats"></table></section>
+    <section class="panel"><h2>Phím</h2><div id="keys" class="hint"></div></section>
+  </aside>
+</main>
+</section>
+
+<section class="page text" data-name="library">
+  <h2>Game Library</h2>
+  <p>Danh sách đĩa bạn đã nạp trên trình duyệt này. Chỉ tên và dung lượng được lưu, nên mỗi lần chơi bạn cần chọn lại file.</p>
+  <ul id="games"></ul>
+</section>
+
+<section class="page text" data-name="downloads">
+  <h2>Downloads</h2>
+  <h3>Windows</h3><p>Bản desktop dùng Qt 6.</p><p><a class="cta" href="https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1/releases">Bản phát hành chính thức</a></p>
+  <h3>Web</h3><p>Chơi ngay tại mục Play, hoặc tự build từ thư mục <code>web/</code>.</p><p><a href="https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1">Mở repository trên GitHub</a></p>
+</section>
+
+<section class="page text" data-name="about">
+  <h2>About AVOPSEMU PS1</h2>
+  <p>AVOPSEMU PS1 là dự án giả lập PlayStation 1 thử nghiệm viết bằng C++17, trước đây có tên PSLab. Dự án tập trung tái hiện CPU, GPU, CD-ROM, DMA, SPU, SIO và timing. Khả năng tương thích đang được phát triển, không phải game nào cũng chạy đúng.</p>
+  <p><a href="https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1">Mã nguồn và lịch sử phát triển trên GitHub</a></p>
+</section>
+
+<footer><b>AVOPSEMU</b><p>Không kèm BIOS hay game. Dự án không liên kết với Sony Interactive Entertainment. PlayStation là nhãn hiệu của chủ sở hữu tương ứng.</p><a href="https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1">GitHub</a></footer>
+<script type="module" src="app.js"></script>
+<script type="module" src="ui.js"></script>
+<script type="module" src="insert.js"></script>
+</body>
+</html>

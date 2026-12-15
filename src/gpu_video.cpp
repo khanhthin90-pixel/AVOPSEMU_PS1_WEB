@@ -65,7 +65,7 @@ bool Gpu::tick_video_event(unsigned timer_sources,unsigned elapsed){
   timer_hblank_rise=!was_hblank&&video_hblank;
  }
  const bool entered_blank=!was_vblank&&video_vblank;
- if(entered_blank)vblank_events++;
+ if(entered_blank){vblank_events++;if(backend)backend->flush();if(vblank_observer)vblank_observer(vblank_observer_user,*this);}
  return entered_blank;
 }
 }

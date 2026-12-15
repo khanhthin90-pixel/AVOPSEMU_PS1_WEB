@@ -38,7 +38,8 @@ int main(){try{
  send(0x020000ff);b.write32(0x1f801814,0x01000000);send(0);check(b.gpu.count==0);
  b.write32(0x1f801814,0x03000000);check(!(b.read32(0x1f801814)&(1u<<23)));
  b.write32(0x1f801814,0);check(b.gpu.status==0x14802000&&b.gpu.vram[1023]==0x5678);
- bool rejected=false;try{send(0x90000000);}catch(const std::runtime_error&){rejected=true;}check(rejected);
+ // V74: GP0(80h..9Fh) are all VRAM-to-VRAM copies (PSX-SPX: only the top three bits select the transfer). Before V74 this was rejected.
+ send(0x90000000);check(b.gpu.count==1);b.write32(0x1f801814,0x01000000);check(b.gpu.count==0);
  const unsigned n=ps1::install_gpu_demo(b);c.reset(0);for(unsigned i=0;i<n;i++)c.step();
  check(b.gpu.rgb(32,32)==0xff4242);check(b.gpu.rgb(128,32)==0x42e742);check(b.gpu.rgb(208,32)==0x3184f7);check(b.gpu.rgb(32,208)==0xffffff);
  // Display origin, 640x480 BIOS mode and framebuffer page selection.

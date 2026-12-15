@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "disc_image.hpp"
 #include "xa_audio.hpp"
 #include <array>
@@ -27,6 +28,34 @@ struct Cdrom {
  std::vector<uint8_t> sector_buffer;
  bool buffer_valid=false,sector_pending=false;
  void load_data_fifo();
+ // Number of following tick() calls that only count timers down: no response, IRQ, command, sector fetch or FIFO refill
+ // can happen in them (0: the next tick may do more; UINT_MAX: nothing is counting). Mirrors the order in Cdrom::tick():
+ // sector_delay/irq_delay decrements, FIFO refill, then early returns on response_delay and on flag/response/irq_delay.
+ unsigned quiet_ticks()const{
+  if(audio_start_delay||(requested&&sector_pending&&data.empty()))return 0;
+  unsigned bound=~0u;
+  // A sector the host has not taken yet (sector_pending) stalls the drive at sector_delay==0: nothing happens until an MMIO access, so that state is quiet too.
+  if(reading){
+   if(sector_delay){if(sector_delay<2)return 0;bound=sector_delay-1;} // the tick that makes it 0 also fetches the sector
+   else if(!(flag||!response.empty()||(sector_pending&&requested)))return 0; // otherwise blocked until an MMIO access
+  }
+  if(response_delay){ // returns early on every tick until it reaches 0; queued events/commands are not looked at
+   if(response_delay<2)return 0;
+   return response_delay-1<bound?response_delay-1:bound;
+  }
+  if(flag||!response.empty())return bound; // returns early (event/command queues untouched); irq_delay only counts down
+  if(irq_delay){ // returns early until irq_delay (after its decrement) is 0
+   if(irq_delay<2)return 0;
+   return irq_delay-1<bound?irq_delay-1:bound;
+  }
+  return (events.empty()&&pending.empty())?bound:0; // otherwise the tick would deliver an event or run a command
+ }
+ // Precondition n <= quiet_ticks(). irq_delay saturates at 0 (it only gates events, which cannot fire in these ticks).
+ void quiet_advance(unsigned n){
+  if(reading&&sector_delay)sector_delay-=n;
+  if(response_delay)response_delay-=n;
+  if(irq_delay)irq_delay-=std::min<uint32_t>(n,irq_delay);
+ }
  uint64_t clocks=0;
  bool playing=false,reading=false,requested=false,motor=true,muted=false,header_valid=false;
  std::array<uint8_t,8> last_header{};

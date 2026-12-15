@@ -1,4 +1,6 @@
 #include <QtWidgets>
+#include <windows.h>
+#include <functional>
 #include "frontend_settings.hpp"
 #include "frontend_library.hpp"
 #include "core.hpp"
@@ -7,6 +9,8 @@
 #include "display.hpp"
 #include "host_pad.hpp"
 #include "performance_metrics.hpp"
+#include "d3d11_presenter.hpp"
+#include "d3d11_gpu_backend.hpp"
 #include <fstream>
 namespace fs=std::filesystem;
 static QString qs(const std::wstring& s){return QString::fromStdWString(s);}
@@ -20,11 +24,57 @@ static std::vector<uint8_t> readFile(const fs::path& p){
  std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("Không mở được file");
  return std::vector<uint8_t>(std::istreambuf_iterator<char>(f),{});
 }
+// Native child window that Direct3D draws into; Qt itself never paints it.
+struct D3DView:QWidget{
+ std::function<void()> draw;
+ explicit D3DView(QWidget* parent):QWidget(parent){
+  setAttribute(Qt::WA_DontCreateNativeAncestors);setAttribute(Qt::WA_NativeWindow);
+  setAttribute(Qt::WA_PaintOnScreen);setAttribute(Qt::WA_NoSystemBackground);hide();
+ }
+ QPaintEngine* paintEngine()const override{return nullptr;}
+ void paintEvent(QPaintEvent*)override{if(draw)draw();}
+};
 struct Screen:QWidget{
- QImage image;bool stretch=false;QString osd; // on-screen metrics; empty = hidden
+ QImage image;bool stretch=false,hardware=false,integer=false;QString osd; // on-screen metrics; empty = hidden
+ avopsui::PresentOptions options;avopsui::D3D11Presenter presenter;
+ avopsui::D3D11GpuBackend* gpu=nullptr;ps1::DisplayView gpuView; // GPU-only session: VRAM and every primitive live on the GPU
+ D3DView* d3d=new D3DView(this);
+ QLabel* overlay=new QLabel(this); // QPainter cannot draw over Direct3D, so the OSD is its own window
+ Screen(){
+  overlay->setAttribute(Qt::WA_DontCreateNativeAncestors);overlay->setAttribute(Qt::WA_NativeWindow);
+  overlay->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  overlay->setStyleSheet("background:#000000;color:#7CFF9B;padding:6px 8px");overlay->move(6,6);overlay->hide();
+  d3d->draw=[this]{drawHardware();};
+ }
+ bool usingHardware()const{if(gpu)return !gpu->failed();return hardware&&!presenter.failed()&&!image.isNull();}
+ // Call after any change to the image, the OSD or the display settings.
+ void refresh(){
+  const bool hw=usingHardware();d3d->setGeometry(rect());d3d->setVisible(hw);
+  overlay->setVisible(hw&&!osd.isEmpty());
+  if(hw){overlay->setText(osd);overlay->adjustSize();overlay->raise();d3d->update();}else update();
+ }
+ void drawHardware(){
+  const HWND window=reinterpret_cast<HWND>(d3d->winId());RECT client{};if(!GetClientRect(window,&client))return;
+  if(gpu){ // everything was drawn on the GPU; only scan-out and scaling happen here
+   const auto g=ps1::fit_display(client.right,client.bottom,stretch,integer?gpuView.height:0);
+   const RECT where{g.x,g.y,g.x+g.width,g.y+g.height};
+   if(!gpu->present(window,gpuView,where,options)&&gpu->failed())QTimer::singleShot(0,this,[this]{refresh();});
+   return;
+  }
+  if(image.isNull())return;
+  const auto r=ps1::fit_display(client.right,client.bottom,stretch,integer?unsigned(image.height()):0);
+  const RECT target{r.x,r.y,r.x+r.width,r.y+r.height};
+  if(presenter.present(window,reinterpret_cast<const uint32_t*>(image.constBits()),unsigned(image.width()),unsigned(image.height()),target,options))return;
+  // Retry a failed frame; after repeated failures fall back to QPainter (outside this paint event).
+  if(presenter.failed())QTimer::singleShot(0,this,[this]{refresh();});
+  else if(FAILED(presenter.last_error()))d3d->update();
+ }
+ void resizeEvent(QResizeEvent*)override{refresh();}
  void paintEvent(QPaintEvent*)override{
-  QPainter p(this);p.fillRect(rect(),Qt::black);if(image.isNull())return;
-  const auto r=ps1::fit_display(width(),height(),stretch);p.drawImage(QRect(r.x,r.y,r.width,r.height),image);
+  QPainter p(this);p.fillRect(rect(),Qt::black);if(image.isNull()||usingHardware())return;
+  const qreal dpr=devicePixelRatioF(); // integer scaling is counted in physical pixels
+  const auto r=ps1::fit_display(qRound(width()*dpr),qRound(height()*dpr),stretch,integer?unsigned(image.height()):0);
+  p.drawImage(QRectF(r.x/dpr,r.y/dpr,r.width/dpr,r.height/dpr),image);
   if(osd.isEmpty())return;
   p.setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
   const QRect box=p.boundingRect(rect().adjusted(14,12,-14,-12),Qt::AlignTop|Qt::AlignLeft,osd);
@@ -57,7 +107,12 @@ static bool editSettings(QWidget* parent,avopsui::Preferences& v){
  check(ui,"Thanh công cụ",v.show_toolbar);check(ui,"Thanh trạng thái",v.show_status);check(ui,"Hiện thông số trên màn hình game (FPS, CPU, MIPS, VBlank)",v.show_fps);
  check(ui,"Thư viện game",v.show_sidebar);check(ui,"Debugger",v.show_debugger);
  auto* emu=page("Giả lập");
- check(emu,"JIT x86-64 (thử nghiệm; cần bật CPU run nhanh)",v.cpu_jit);check(emu,"CPU run nhanh (gộp tick thiết bị khi an toàn; tự tắt khi bật Profiler/breakpoint)",v.cpu_fast_run);check(emu,"Giới hạn tốc độ",v.limit_speed);check(emu,"Khóa tốc độ theo xung máy PS1 (sửa lỗi chạy quá nhanh trên màn hình 110/120 Hz)",v.pace_device_clock);check(emu,"Ép BIOS đọc đĩa không phải PS1 (GetID luôn báo đĩa hợp lệ; vùng theo BIOS)",v.force_non_ps1_disc);check(emu,"Tắt tiếng",v.muted);check(emu,"Kéo giãn hình",v.stretch_screen);check(emu,"Toàn màn hình",v.fullscreen);
+ check(emu,"JIT x86-64 (thử nghiệm; cần bật CPU run nhanh)",v.cpu_jit);check(emu,"CPU run nhanh (gộp tick thiết bị khi an toàn; tự tắt khi bật Profiler/breakpoint)",v.cpu_fast_run);check(emu,"Giới hạn tốc độ",v.limit_speed);check(emu,"Khóa tốc độ theo xung máy PS1 (sửa lỗi chạy quá nhanh trên màn hình 110/120 Hz)",v.pace_device_clock);check(emu,"Ép BIOS đọc đĩa không phải PS1 (GetID luôn báo đĩa hợp lệ; vùng theo BIOS)",v.force_non_ps1_disc);check(emu,"Tắt tiếng",v.muted);check(emu,"Toàn màn hình",v.fullscreen);
+ auto* gfx=page("Đồ họa");
+ check(gfx,"Dựng hình 100% bằng GPU (Direct3D 11, bắt buộc GPU feature level 11_0; có hiệu lực khi chạy game mới)",v.hardware_presenter);
+ auto* filter=new QComboBox;filter->addItems({"Nearest","Sharp bilinear","Bilinear"});filter->setCurrentIndex(int(v.hardware_filter));gfx->addRow("Bộ lọc (D3D11)",filter);
+ apply.push_back([&v,filter]{v.hardware_filter=unsigned(filter->currentIndex());});
+ check(gfx,"Scanline (D3D11; hình tối đa 288 dòng, từ 2x)",v.hardware_scanlines);check(gfx,"Phóng theo bội số nguyên chiều dọc",v.integer_scaling);check(gfx,"Kéo giãn hình",v.stretch_screen);
  auto* dbg=page("CPU debug");
  check(dbg,"Profiler",v.cpu_profiler_enabled);number(dbg,"Lấy mẫu mỗi N lệnh",v.cpu_profile_sample_interval,64,65536);
  check(dbg,"Ghi trace lệnh",v.cpu_trace_enabled);number(dbg,"Bộ đệm trace (lũy thừa 2)",v.cpu_trace_buffer_size,128,16384);
@@ -78,7 +133,7 @@ static bool editSettings(QWidget* parent,avopsui::Preferences& v){
 }
 
 // One play session. Runner is declared last so it stops before Cpu and Bus are destroyed.
-struct Machine{ps1::Bus bus;ps1::Cpu cpu{bus};ps1::MachineMutex mutex;ps1::Runner runner{cpu,mutex};};
+struct Machine{std::unique_ptr<avopsui::D3D11GpuBackend> gpu_backend; /* declared first: destroyed last */ ps1::Bus bus;ps1::Cpu cpu{bus};ps1::MachineMutex mutex;ps1::Runner runner{cpu,mutex};};
 
 struct Window:QMainWindow{
  using Lock=std::lock_guard<ps1::MachineMutex>;
@@ -214,10 +269,16 @@ struct Window:QMainWindow{
   if(exe&&path.empty())return;pause(); // empty disc path = BIOS only
   library.stop_session();
   auto fresh=std::make_unique<Machine>();
+  if(prefs.hardware_presenter){ // GPU-only: no software fallback on purpose
+   auto backend=std::make_unique<avopsui::D3D11GpuBackend>();std::string why;
+   if(!backend->initialize(why))throw std::runtime_error("Không khởi tạo được bộ dựng GPU Direct3D 11: "+why);
+   fresh->gpu_backend=std::move(backend); // attached below, after boot: boot_bios/boot_disc replace the whole Bus (and its Gpu)
+  }
   if(exe)ps1::load_exe(fresh->bus,fresh->cpu,readFile(path));
   else{const auto image=readFile(prefs.bios_path);if(image.size()!=512*1024)throw std::runtime_error("BIOS phải đúng 512 KiB");ps1::boot_bios(fresh->bus,fresh->cpu,image);if(!path.empty()){fresh->bus.cd.mount(path);ps1::boot_disc(fresh->bus,fresh->cpu,false);}}
+  if(fresh->gpu_backend)fresh->bus.gpu.backend=fresh->gpu_backend.get();
   m=std::move(fresh);current=path;currentExe=exe;lastVblank=0;present.reset();configure();
-  emu->setWindowTitle((path.empty()?QString("BIOS"):qs(path.filename().wstring()))+" – AVOPSEMU");emu->view->image={};
+  emu->setWindowTitle((path.empty()?QString("BIOS"):qs(path.filename().wstring()))+" – AVOPSEMU");emu->view->image={};emu->view->gpu=m->gpu_backend.get();
   if(!emu->isVisible()){prefs.fullscreen?emu->showFullScreen():emu->show();}emu->activateWindow();resume();
  }
  void resume(){
@@ -228,7 +289,7 @@ struct Window:QMainWindow{
   audio.set_muted(mute);if(!audio.open(m->bus.spu,m->mutex))statusBar()->showMessage("Không mở được âm thanh");
   m->runner.start(limit,prefs.pace_device_clock);running=true;if(!currentExe&&!current.empty())library.begin_session(current);baseline();
  }
- void pause(){if(!running)return;m->runner.stop();audio.close();running=false;pad.clear();library.pause_session();saveLibrary();emu->view->osd.clear();emu->view->update();set("Performance","Trạng thái","Đã dừng");}
+ void pause(){if(!running)return;m->runner.stop();audio.close();running=false;pad.clear();library.pause_session();saveLibrary();emu->view->osd.clear();emu->view->refresh();set("Performance","Trạng thái","Đã dừng");}
  // Kernel + user time of this process, in 100 ns units (all threads).
  static uint64_t processTime(){
   FILETIME created,ended,kernel,user;if(!GetProcessTimes(GetCurrentProcess(),&created,&ended,&kernel,&user))return 0;
@@ -243,13 +304,18 @@ struct Window:QMainWindow{
    const auto error=m->runner.error();std::string why;{Lock l(m->mutex);why=error.empty()?m->cpu.debug_break_description():error+"\n"+m->cpu.diagnostic();}
    pause();log->setPlainText(QString::fromStdString(why));nav->setCurrentRow(2);show();raise();return;
   }
+  if(m->gpu_backend&&m->gpu_backend->failed()){const auto why=m->gpu_backend->error();pause();log->setPlainText(QString::fromStdString(why));nav->setCurrentRow(2);show();raise();return;}
   // Input is polled every 8 ms; the machine lock is only taken when a new frame can be due.
-  if(clock.nsecsElapsed()-lastFrameNs>=14000000){
+  if(m->gpu_backend&&clock.nsecsElapsed()-lastFrameNs>=14000000){
+   bool fresh=false;ps1::DisplayView view;
+   {Lock l(m->mutex);if(m->bus.gpu.vblank_events!=lastVblank){lastVblank=m->bus.gpu.vblank_events;view=ps1::display_view(m->bus.gpu);fresh=true;}}
+   if(fresh){lastFrameNs=clock.nsecsElapsed();emu->view->gpuView=view;emu->view->refresh();present.record_submission(uint64_t(lastFrameNs),25000000);shown++;}
+  }else if(clock.nsecsElapsed()-lastFrameNs>=14000000){
    bool fresh=false;QImage img(emu->view->image.size().isEmpty()?QSize(320,240):emu->view->image.size(),QImage::Format_RGB32); // allocate outside the lock
    {Lock l(m->mutex);if(m->bus.gpu.vblank_events!=lastVblank){lastVblank=m->bus.gpu.vblank_events;const auto view=ps1::display_view(m->bus.gpu);
      if(img.width()!=int(view.width)||img.height()!=int(view.height))img=QImage(int(view.width),int(view.height),QImage::Format_RGB32);
      ps1::display_pixels(m->bus.gpu,view,reinterpret_cast<uint32_t*>(img.bits()));fresh=true;}}
-   if(fresh){lastFrameNs=clock.nsecsElapsed();emu->view->image=img;emu->view->update();present.record_submission(uint64_t(lastFrameNs),25000000);shown++;}
+   if(fresh){lastFrameNs=clock.nsecsElapsed();emu->view->image=img;emu->view->refresh();present.record_submission(uint64_t(lastFrameNs),25000000);shown++;}
   }
   if(second.elapsed()>=1000)sample();
  }
@@ -270,8 +336,8 @@ struct Window:QMainWindow{
    const bool pal=b.gpu.display[3]&8;const unsigned lines=pal?314:263,width=pal?3406:3413;
    const QString model=QString(pal?"PAL ":"NTSC ")+n(lines)+" dòng, "+QString::number(33868800.0*11/7/(double(width)*lines),'f',2)+" Hz";
    const QString vrate=f1((b.gpu.vblank_events-baseVblank)/sec);
-   row("GPU","Mô hình VBlank",model);row("GPU","Dòng hiện tại",n(b.gpu.video_line)+(b.gpu.video_vblank?" (đang VBlank)":" (đang hiển thị)"));
-   emu->view->osd=prefs.show_fps?"FPS hiển thị  "+f1(shown/sec)+"\nVBlank/s      "+vrate+"\nMô hình       "+model+"\nCPU host      "+hostCpu+"\nLuồng core    "+f1((core-baseCore)/sec/1e7)+" %\nMIPS          "+f1((c.instructions-baseInstr)/sec/1e6):QString();
+   row("GPU","Bộ dựng",m->gpu_backend?"GPU 100% (Direct3D 11)":"CPU");if(m->gpu_backend)row("GPU","Draw call D3D11 (tích lũy)",n(m->gpu_backend->draw_calls()));row("GPU","Mô hình VBlank",model);row("GPU","Dòng hiện tại",n(b.gpu.video_line)+(b.gpu.video_vblank?" (đang VBlank)":" (đang hiển thị)"));
+   emu->view->osd=prefs.show_fps?QString("Bộ dựng       ")+(emu->view->gpu?"GPU 100% (Direct3D 11)":(emu->view->usingHardware()?"Direct3D 11 (chỉ hiển thị)":"Qt (CPU)"))+"\nFPS hiển thị  "+f1(shown/sec)+"\nVBlank/s      "+vrate+"\nMô hình       "+model+"\nCPU host      "+hostCpu+"\nLuồng core    "+f1((core-baseCore)/sec/1e7)+" %\nMIPS          "+f1((c.instructions-baseInstr)/sec/1e6):QString();
    row("GPU","Khung video",n(b.gpu.video_frames));row("GPU","VBlank",n(b.gpu.vblank_events));row("GPU","GP0 words",n(b.gpu.words));row("GPU","Polygon / Rect / Line",n(b.gpu.polygons)+" / "+n(b.gpu.rectangles)+" / "+n(b.gpu.line_segments));
    row("Memory","RAM / VRAM / Scratchpad (dung lượng)",n(b.ram.size()/1024)+" KiB / "+n(b.gpu.vram.size()*2/1024)+" KiB / "+n(b.scratch.size())+" B");row("Memory","Mức sử dụng",na);
    row("Audio","Sample rate SPU","44100 Hz");row("Audio","Thiết bị",audio.ready()?(audio.muted_state()?"Tắt tiếng":"Sẵn sàng"):"Lỗi");row("Audio","Buffer (frames)",n(audio.buffered_frames()));row("Audio","Underrun / Drop",n(audio.underruns())+" / "+n(audio.dropped()));row("Audio","Voice đang phát",n(b.spu.active_voices()));
@@ -284,7 +350,7 @@ struct Window:QMainWindow{
   row("CPU","Runner chờ khóa máy",f1((m->runner.machine_lock_wait_nanoseconds()-baseRunnerWait)/sec/1e7)+" %");
   row("Audio","Luồng âm thanh chờ khóa",f1((audio.machine_lock_wait_nanoseconds()-baseAudioWait)/sec/1e7)+" %");
   for(const auto& r:rows)set(r[0],r[1],r[2]);
-  emu->view->update();
+  emu->view->refresh();
   baseline();
  }
  void applyPrefs(){
@@ -294,7 +360,9 @@ struct Window:QMainWindow{
   qApp->setStyleSheet(QString("QWidget{background:%1;color:%3;font-size:%5px}#title{font-size:26px;font-weight:600}#nav{background:%2;border:0;padding:12px 8px}#nav::item{padding:11px;border-radius:8px}"
    "QListWidget,QTreeWidget,QPlainTextEdit,QLineEdit,QSpinBox,QComboBox,QToolBar{background:%2;border:0;border-radius:8px;padding:6px}QPushButton,QToolButton{background:%2;border-radius:7px;padding:8px 14px}"
    "QPushButton:hover,QPushButton:focus,QToolButton:hover,QListWidget::item:selected{background:%4;color:#0b0e14}#primary{background:%4;color:#0b0e14;font-weight:600}#primary:disabled{background:%2;color:#6b7288}").arg(bg,panel,fg,accent,QString::number(prefs.font_size)));
-  emu->view->stretch=prefs.stretch_screen;if(!prefs.show_fps)emu->view->osd.clear();emu->view->update();keys.keys=prefs.keyboard_keys;keys.neutral_opposites=prefs.neutral_opposites;keys.release();pad.clear();audio.set_muted(prefs.muted);configure();
+  emu->view->stretch=prefs.stretch_screen;emu->view->integer=prefs.integer_scaling;emu->view->hardware=prefs.hardware_presenter;
+  emu->view->options={prefs.hardware_filter,prefs.hardware_scanlines};if(!prefs.hardware_presenter)emu->view->presenter.reset();
+  if(!prefs.show_fps)emu->view->osd.clear();emu->view->refresh();keys.keys=prefs.keyboard_keys;keys.neutral_opposites=prefs.neutral_opposites;keys.release();pad.clear();audio.set_muted(prefs.muted);configure();
  }
  void configure(){
   if(!m)return;
