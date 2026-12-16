@@ -5,7 +5,7 @@
 AVOPSEMU PS1 is an independent PlayStation 1 / PSX emulator project. The current source contains a shared C++17 emulation core, a Windows Win32/GDI frontend, an optional Qt 6 Widgets frontend, and a Linux CLI target designed for GitHub Codespaces.
 https://github.com/nguyenthithinhbl88-code/AVOPSEMU_PS1
 
-> **Special Web fork:** A separate fork ports AVOPSEMU PS1 to WebAssembly for browser-based use: [AVOPSEMU_PS1_WEB](https://github.com/khanhthin90-pixel/AVOPSEMU_PS1_WEB).
+> **Special Web fork:** A separate fork ports AVOPSEMU PS1 to WebAssembly for browser-based use: [AVOPSEMU_PS1_WEB]
 
 
 ### AVOPSEMU Web Port — PlayStation 1 in your browser
