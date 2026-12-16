@@ -1,2 +1,0 @@
-"C:/Qt/Tools/mingw1510_64/bin/gcc-ar.exe" qc libwin_crash_diagnostics.a CMakeFiles/win_crash_diagnostics.dir/src/win_crash_diagnostics.cpp.obj
-"C:/Qt/Tools/mingw1510_64/bin/gcc-ranlib.exe" libwin_crash_diagnostics.a

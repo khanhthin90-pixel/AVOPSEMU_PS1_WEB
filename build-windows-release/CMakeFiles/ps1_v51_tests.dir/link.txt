@@ -1,3 +1,0 @@
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E rm -f CMakeFiles\ps1_v51_tests.dir/objects.a
-C:\Qt\Tools\mingw1510_64\bin\ar.exe qc CMakeFiles\ps1_v51_tests.dir/objects.a @CMakeFiles\ps1_v51_tests.dir\objects1.rsp
-C:\Qt\Tools\mingw1510_64\bin\g++.exe -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -Wl,--whole-archive CMakeFiles\ps1_v51_tests.dir/objects.a -Wl,--no-whole-archive -o ps1_v51_tests.exe -Wl,--out-implib,libps1_v51_tests.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\ps1_v51_tests.dir\linkLibs.rsp

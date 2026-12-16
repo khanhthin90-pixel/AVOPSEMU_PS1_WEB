@@ -1,3 +1,0 @@
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E rm -f CMakeFiles\avopsemu_qt.dir/objects.a
-C:\Qt\Tools\mingw1510_64\bin\ar.exe qc CMakeFiles\avopsemu_qt.dir/objects.a @CMakeFiles\avopsemu_qt.dir\objects1.rsp
-C:\Qt\Tools\mingw1510_64\bin\g++.exe -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -mwindows -Wl,--whole-archive CMakeFiles\avopsemu_qt.dir/objects.a -Wl,--no-whole-archive -o AVOPSEMU_Qt.exe -Wl,--out-implib,libAVOPSEMU_Qt.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\avopsemu_qt.dir\linkLibs.rsp

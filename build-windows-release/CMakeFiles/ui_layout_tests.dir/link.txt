@@ -1,3 +1,0 @@
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E rm -f CMakeFiles\ui_layout_tests.dir/objects.a
-C:\Qt\Tools\mingw1510_64\bin\ar.exe qc CMakeFiles\ui_layout_tests.dir/objects.a @CMakeFiles\ui_layout_tests.dir\objects1.rsp
-C:\Qt\Tools\mingw1510_64\bin\g++.exe -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -Wl,--whole-archive CMakeFiles\ui_layout_tests.dir/objects.a -Wl,--no-whole-archive -o ui_layout_tests.exe -Wl,--out-implib,libui_layout_tests.dll.a -Wl,--major-image-version,0,--minor-image-version,0 @CMakeFiles\ui_layout_tests.dir\linkLibs.rsp

@@ -1,3 +1,0 @@
-"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E rm -f CMakeFiles\avopsemu_capi.dir/objects.a
-C:\Qt\Tools\mingw1510_64\bin\ar.exe qc CMakeFiles\avopsemu_capi.dir/objects.a @CMakeFiles\avopsemu_capi.dir\objects1.rsp
-C:\Qt\Tools\mingw1510_64\bin\g++.exe -O3 -DNDEBUG -flto=auto -fno-fat-lto-objects -shared -o libavopsemu_capi.dll -Wl,--out-implib,libavopsemu_capi.dll.a -Wl,--major-image-version,0,--minor-image-version,0 -Wl,--whole-archive CMakeFiles\avopsemu_capi.dir/objects.a -Wl,--no-whole-archive @CMakeFiles\avopsemu_capi.dir\linkLibs.rsp
