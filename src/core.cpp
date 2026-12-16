@@ -58,7 +58,7 @@ static inline bool pure_mmio_read(uint32_t p,unsigned width){
     if(p>=0x1f801814&&p<0x1f801818)return true;
     if(p>=0x1f801100&&p<0x1f801130){const unsigned reg=p&15;return (width==2||width==4)&&(reg==0||reg==8);}
     if(p>=0x1f801c00&&p<0x1f801e80)return true;
-    if(p==0x1f801800)return width==1;
+    if(p==0x1f801800||p==0x1f801803)return width==1; // CD index/status, interrupt enable/flag (byte reads only; 1801/1802 pop FIFOs)
     return false;
 }
 // 'op' is a load opcode (LB/LH/LWL/LW/LBU/LHU/LWR/LWC2); misaligned LH/LHU/LW/LWC2 raise an address error without
@@ -795,7 +795,7 @@ static inline bool fast_pure_mmio(uint32_t p,unsigned width){
     if(p-0x1f801070u<8u)return true;                 // I_STAT / I_MASK
     if(p-0x1f801814u<4u)return true;                 // GPUSTAT
     if(p>=0x1f801100&&p<0x1f801130){const unsigned reg=p&15;return (width==2||width==4)&&(reg==0||reg==8);} // timer count/target
-    if(p==0x1f801800)return width==1;                // CD index/status
+    if(p==0x1f801800||p==0x1f801803)return width==1; // CD index/status, interrupt enable/flag (Cdrom::read(3) has no side effects)
     if(p>=0x1f801c00&&p<0x1f801e80){const uint32_t off=p-0x1f801c00,lo=off&~1u;return off<0x27cu&&lo!=0x1a8u&&(width<4||lo+2!=0x1a8u);} // SPU
     return false;
 }
@@ -839,8 +839,10 @@ uint64_t Cpu::run_fast(uint64_t budget){
     // branch finds it unchanged and the iteration stored nothing, every further iteration inside this call is identical
     // (devices are quiet, so RAM and IRQ lines cannot change); whole iterations are then accounted for without executing.
     constexpr unsigned max_idle_length=8;
-    uint32_t idle_pc=1,idle_hi=0,idle_lo=0,idle_value=0;unsigned idle_reg=0,idle_ticks=0,idle_sleep=0;
-    uint64_t idle_count=0;
+    uint32_t idle_pc=1,idle_hi=0,idle_lo=0,idle_value=0;unsigned idle_reg=0,idle_sleep=0;
+    // paid: ticks already handed to the devices by pure MMIO loads in this call (they reset 'ticks'). paid+ticks is a clock
+    // that keeps running across such loads, so a loop that polls a stable device register still has a measurable period.
+    uint64_t idle_count=0,idle_ticks=0,paid=0;
     std::array<uint32_t,32> idle_regs;
     auto idle_check=[&](uint32_t ip) AVOPSEMU_INLINE_LAMBDA {
         if(idle_sleep){idle_sleep--;return;}
@@ -851,7 +853,7 @@ uint64_t Cpu::run_fast(uint64_t budget){
                 &&std::memcmp(R,idle_regs.data(),sizeof(idle_regs))==0;
             for(uint64_t i=idle_count;same&&i<count;i++){const unsigned o=trace[i%trace.size()].opcode>>26;if(o>=40)same=false;}
             if(!same){idle_sleep=64;idle_pc=1;return;} // e.g. a counting loop: stop looking for a while
-            const unsigned period=ticks-idle_ticks;
+            const unsigned period=unsigned(paid+ticks-idle_ticks);
             if(period&&ticks<=tick_limit&&count<end){
                 const uint64_t loops=std::min<uint64_t>((tick_limit-ticks)/period,(end-count)/length);
                 if(loops){
@@ -866,7 +868,7 @@ uint64_t Cpu::run_fast(uint64_t budget){
                 }
             }
         }
-        idle_pc=ip;idle_count=count;idle_ticks=ticks;idle_hi=hi;idle_lo=lo;idle_reg=lpend;idle_value=lpend_value;
+        idle_pc=ip;idle_count=count;idle_ticks=paid+ticks;idle_hi=hi;idle_lo=lo;idle_reg=lpend;idle_value=lpend_value;
         std::memcpy(idle_regs.data(),R,sizeof(idle_regs));
     };
     while(count<end&&ticks<=tick_limit){
@@ -923,9 +925,12 @@ uint64_t Cpu::run_fast(uint64_t budget){
                 // owe its own tick afterwards. Nothing has been modified if the owed ticks do not fit (cannot happen).
                 const unsigned owed=ticks;
                 if(owed>quiet_left)break;
-                quiet_left-=owed;deferred_ticks=0;ticks=0;tick_limit=quiet_left-max_cost;
+                quiet_left-=owed;deferred_ticks=0;ticks=0;tick_limit=quiet_left-max_cost;paid+=owed;
                 bus.advance_quiet_known(owed);run_stats.pure_syncs++;
-                idle_pc=1; // an iteration containing a device read is never periodic: drop the idle snapshot
+                // An iteration that reads a changing register (timers, GPUSTAT, SPU, I_STAT/I_MASK) is not periodic: drop the idle
+                // snapshot. CD index/status and interrupt flag/enable (byte reads) only change at device events or on a write, and
+                // neither happens inside a quiet window, so such a poll can still be skipped when the registers come out identical.
+                if(p!=0x1f801800u&&p!=0x1f801803u)idle_pc=1;
                 uint32_t v;
                 if(p-0x1f801070u<8u)v=(((p&4)?uint32_t(bus.irq_mask):uint32_t(bus.irq_status))&0xffffu)>>((p&3)*8); // bytes 2,3 read as 0
                 else if(p-0x1f801814u<4u)v=bus.gpu.status>>((p&3)*8);

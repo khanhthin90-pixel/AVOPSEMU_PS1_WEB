@@ -80,7 +80,11 @@ public:
     // code: guest bytes at pc; avail: words left in that region. Source words are compared on every hit (self-modifying code).
     const Block* get(uint32_t pc,const uint8_t* code,unsigned avail){
         if(!mem)return nullptr;
-        auto& slot=blocks[(pc>>2)&4095];
+        // Fast negative path: a PC already found too short to compile (same first word) costs one load and one compare.
+        uint32_t w0;std::memcpy(&w0,code,4);
+        const Cold& known=cold[(pc>>2)&(table_slots-1)];
+        if(known.pc==pc&&known.word==w0)return nullptr;
+        auto& slot=blocks[(pc>>2)&(table_slots-1)];
         if(!slot)slot=std::make_unique<Block>();
         Block& b=*slot;
         if(b.pc==pc&&std::memcmp(code,b.src.data(),(b.n?b.n:1)*4)==0)return ready(b);
@@ -99,8 +103,9 @@ public:
             b.src[n]=w;
         }
         b.pc=pc;
-        if(n<min_len){std::memcpy(b.src.data(),code,4);b.n=0;return nullptr;}
+        if(n<min_len){std::memcpy(b.src.data(),code,4);b.n=0;cold[(pc>>2)&(table_slots-1)]={pc,w0};return nullptr;}
         b.n=n;
+        cold[(pc>>2)&(table_slots-1)].pc=1; // this PC is compilable now: drop any stale negative entry
         return ready(b);
     }
     static constexpr unsigned hot=16; // compile only after this many visits; cold code stays interpreted
@@ -111,9 +116,13 @@ private:
         if(!b.n||++b.hits<hot||!compile(b))return nullptr;
         compiled++;return &b;
     }
-    static constexpr size_t size=1<<20,max_block_bytes=max_len*256+64;
+    // 4 MiB of code (was 1 MiB: the BIOS alone filled it after ~900 blocks and every reset recompiled everything).
+    // 65536 block slots (was 4096: two hot loops 16 KB apart evicted each other on every visit).
+    static constexpr size_t size=4u<<20,max_block_bytes=max_len*256+64,table_slots=65536;
+    struct Cold {uint32_t pc=1,word=0;}; // pc=1 is never a valid (4-byte aligned) block address
     uint8_t* mem=nullptr;size_t used=0;
-    std::array<std::unique_ptr<Block>,4096> blocks{};
+    std::array<std::unique_ptr<Block>,table_slots> blocks{};
+    std::array<Cold,table_slots> cold{};
     void put(std::initializer_list<int> l){for(int x:l)mem[used++]=uint8_t(x);}
     void put32(uint32_t v){std::memcpy(mem+used,&v,4);used+=4;}
     // Emits a rel32 jump (opcode bytes given) and returns the position of the displacement for land().
